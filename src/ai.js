@@ -1,7 +1,7 @@
 import fs from "node:fs";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-const MODEL = process.env.GROQ_MODEL || "llama-3.1-8b-instant";
+const MODEL = process.env.GROQ_MODEL || "qwen/qwen3.8-27b";
 // Bila model utama tidak tersedia di akun Groq (error 404/400 "model_not_found"),
 // otomatis pindah ke model cadangan dan TETAP di sana sampai program dijalankan ulang,
 // supaya tidak ada permintaan gagal berulang-ulang.
@@ -538,6 +538,20 @@ export async function jawab(channel, userId, pesan) {
 
 export function resetRiwayat(channel, userId) {
   riwayat.delete(`${channel}:${userId}`);
+}
+
+// Menyimpan ringkasan balasan panitia manusia ke riwayat chat. Dengan begitu,
+// setelah masa jeda habis dan wali santri bertanya lagi, bot tetap tahu apa
+// yang sudah dijelaskan admin (tidak mengulang atau bertentangan).
+export function simpanCatatanAdmin(channel, userId, teksAdmin) {
+  const ringkas = String(teksAdmin ?? "").replace(/\s+/g, " ").trim();
+  if (!ringkas) return;
+  const key = `${channel}:${userId}`;
+  const h = riwayat.get(key) ?? [];
+  h.push({ role: "user", content: potong(`[Catatan balasan panitia manusia sebelumnya: "${ringkas}"]`) });
+  while (h.length > MAX_PESAN) h.shift();
+  while (h.length && h[0].role !== "user") h.shift();
+  riwayat.set(key, h);
 }
 
 // Menulis pesan follow-up personal (dipakai penjadwal)

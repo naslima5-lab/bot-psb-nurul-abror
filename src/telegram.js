@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { resetRiwayat } from "./ai.js";
 import { tanganiPesan } from "./pesan.js";
+import { aktifkanJedaAdmin, sedangDijeda } from "./jeda-admin.js";
 import * as db from "./db.js";
 import { BROSUR, brosurUntuk } from "./brosur.js";
 
@@ -46,6 +47,32 @@ export function daftarAdmin() {
 export function adalahAdmin(id) {
   const s = String(id);
   return daftarAdmin().some((a) => a.replace(/^@/, "") === s);
+}
+
+// ---------------------------------------------------------------- jeda admin
+// Chat wali santri yang dituju saat panitia membalas secara manual.
+// Diabaikan (null) bila pesan admin tidak jelas tujuannya.
+function tujuanJedaAdmin(ctx) {
+  const m = ctx.message;
+  const sayaAdmin = adalahAdmin(ctx.from?.id) || Boolean(m.business_connection_id);
+  if (!sayaAdmin) return null;
+
+  // Balasan langsung (reply) ke pesan wali santri, termasuk pesan yang diteruskan.
+  const idBot = ctx.botInfo?.id ?? ctx.me?.id;
+  const asal = m.reply_to_message?.forward_origin?.sender_user?.id ?? m.reply_to_message?.from?.id;
+  if (asal && String(asal) !== String(idBot) && !adalahAdmin(asal)) return asal;
+
+  // Percakapan lewat akun Telegram Business: id chat = wali santrinya.
+  if (m.business_connection_id && m.chat?.id && !adalahAdmin(m.chat.id)) return m.chat.id;
+
+  return null;
+}
+
+function formatLama(ms) {
+  const menit = Math.round(ms / 60000);
+  if (menit < 1) return `${Math.round(ms / 1000)} detik`;
+  if (menit < 60) return `${menit} menit`;
+  return `${Math.round(menit / 60)} jam`;
 }
 
 // ---------------------------------------------------------------- format
@@ -297,16 +324,32 @@ function pasangPerintah(b) {
   b.on("message:text", async (ctx) => {
     const u = ctx.from;
     const nama = `${u.first_name ?? ""}${u.username ? " @" + u.username : ""}`.trim();
+
+    // Panitia manusia ikut membalas: bot diam dulu khusus chat itu, dan balasan
+    // admin TIDAK diteruskan ke Groq AI.
+    const target = tujuanJedaAdmin(ctx);
+    if (target) {
+      const lama = aktifkanJedaAdmin("telegram", target, ctx.message.text);
+      await ctx
+        .reply(
+          lama > 0
+            ? `Baik, bot saya diamkan ${formatLama(lama)} untuk chat itu, lalu aktif lagi sendiri.`
+            : "Baik, bot aktif kembali untuk chat itu."
+        )
+        .catch(() => {});
+      return;
+    }
+
+    // Chat wali yang sedang dalam masa jeda: bot benar-benar diam.
+    if (sedangDijeda("telegram", u.id)) return;
+
     try {
       // Simulasi mengetik: aksi "typing" dikirim lebih dulu, lalu jawaban menyusul
       // setelah jeda yang menyesuaikan panjang balasan.
       await ctx.replyWithChatAction("typing").catch(() => {});
-      const { balasan, notif, kirimBrosurUmum, kirimBrosurBiaya } = await tanganiPesan(
-        "telegram",
-        u.id,
-        u.first_name ?? "",
-        ctx.message.text
-      );
+      const hasil = await tanganiPesan("telegram", u.id, u.first_name ?? "", ctx.message.text);
+      if (!hasil) return; // panitia sedang menangani chat ini
+      const { balasan, notif, kirimBrosurUmum, kirimBrosurBiaya } = hasil;
       await simulasiMengetik(ctx, balasan);
       await kirimAman(ctx, balasan);
 
@@ -331,11 +374,15 @@ function pasangPerintah(b) {
     }
   });
 
-  b.on(["message:photo", "message:document", "message:voice", "message:audio", "message:video", "message:sticker"], (ctx) =>
-    kirimAman(ctx, "Maaf, saya belum bisa membaca gambar, dokumen, atau voice note. Silakan ketik pertanyaan Anda dalam bentuk teks 🙏")
-  );
+  b.on(["message:photo", "message:document", "message:voice", "message:audio", "message:video", "message:sticker"], async (ctx) => {
+    if (sedangDijeda("telegram", ctx.from?.id)) return;
+    await kirimAman(ctx, "Maaf, saya belum bisa membaca gambar, dokumen, atau voice note. Silakan ketik pertanyaan Anda dalam bentuk teks 🙏");
+  });
 
-  b.on("message", (ctx) => kirimAman(ctx, "Silakan ketik pertanyaan Anda dalam bentuk teks 🙏"));
+  b.on("message", async (ctx) => {
+    if (sedangDijeda("telegram", ctx.from?.id)) return;
+    await kirimAman(ctx, "Silakan ketik pertanyaan Anda dalam bentuk teks 🙏");
+  });
 
   b.catch((err) => {
     const e = err.error;

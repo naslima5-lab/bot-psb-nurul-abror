@@ -13,6 +13,7 @@ import makeWASocket, {
 import qrcode from "qrcode-terminal";
 import QRCode from "qrcode";
 import { tanganiPesan } from "./pesan.js";
+import { aktifkanJedaAdmin, sedangDijeda } from "./jeda-admin.js";
 import { notifyAdmin } from "./telegram.js";
 import { brosurUntuk } from "./brosur.js";
 import { DIR_SESI } from "./lokasi.js";
@@ -111,6 +112,21 @@ function sudahAda(id) {
 }
 
 // ---------------------------------------------------------------- kirim
+// Id pesan yang dikirim bot sendiri, supaya balasan manual panitia dari HP
+// (msg.key.fromMe) tidak tertukar dengan pesan bot.
+const pesanBot = new Set();
+function tandaiPesanBot(id) {
+  if (!id) return;
+  pesanBot.add(id);
+  if (pesanBot.size > 800) pesanBot.clear();
+}
+
+async function kirimWA(jid, isi, opsi = {}) {
+  const hasil = await sock.sendMessage(jid, isi, opsi);
+  tandaiPesanBot(hasil?.key?.id);
+  return hasil;
+}
+
 export function siapKirim() {
   return Boolean(sock);
 }
@@ -149,7 +165,7 @@ export async function kirimWAGratis(ke, isi) {
   const bagian = pecah(teks);
   for (let i = 0; i < bagian.length; i++) {
     const isiBagian = i === bagian.length - 1 ? bagian[i] + FOOTER : bagian[i];
-    await sock.sendMessage(jid, { text: isiBagian });
+    await kirimWA(jid, { text: isiBagian });
     if (i < bagian.length - 1) await tidur(800);
   }
   return true;
@@ -157,27 +173,52 @@ export async function kirimWAGratis(ke, isi) {
 
 // ---------------------------------------------------------------- masuk
 async function prosesPesan(msg) {
-  if (!msg?.message || msg.key?.fromMe) return;
+  if (!msg?.message) return;
   const jid = msg.key.remoteJid || "";
   if (!jid || jid === "status@broadcast" || jid.endsWith("@g.us") || jid.endsWith("@broadcast")) return;
   if (msg.message.protocolMessage || msg.message.senderKeyDistributionMessage) return;
   if (sudahAda(msg.key.id)) return;
 
+  // Pesan KELUAR (fromMe):
+  // - dikirim bot sendiri -> abaikan;
+  // - dikirim manual oleh panitia dari HP -> bot mencatat jeda untuk chat itu,
+  //   dan balasan panitia tidak diteruskan ke AI.
+  if (msg.key.fromMe) {
+    if (pesanBot.has(msg.key.id)) return;
+    const teksAdmin = ambilTeks(msg);
+    if (!teksAdmin) return;
+    // Abaikan pesan lama yang ikut tersinkron saat WhatsApp baru tersambung.
+    const waktu = Number(msg.messageTimestamp) * 1000;
+    if (waktu && Date.now() - waktu > 5 * 60 * 1000) return;
+    const lama = aktifkanJedaAdmin("whatsapp", jid, teksAdmin);
+    console.log(
+      lama > 0
+        ? `[wa] panitia membalas ${jidKeNomor(jid)}: bot diam ${Math.round(lama / 1000)} detik`
+        : `[wa] panitia membalas ${jidKeNomor(jid)}: bot aktif kembali`
+    );
+    return;
+  }
+
   const teks = ambilTeks(msg);
   const nomor = jidKeNomor(jid);
   const nama = msg.pushName || "";
 
+  // Chat yang sedang dijeda panitia: bot benar-benar diam untuk chat ini saja.
+  if (sedangDijeda("whatsapp", nomor)) return;
+
   if (!teks) {
-    await sock.sendMessage(jid, { text: "Maaf, kami hanya bisa membaca pesan teks. Silakan ketik pertanyaan Bapak/Ibu 🙏" }).catch(() => {});
+    await kirimWA(jid, { text: "Maaf, kami hanya bisa membaca pesan teks. Silakan ketik pertanyaan Bapak/Ibu 🙏" }).catch(() => {});
     return;
   }
 
   try {
-    const { balasan, notif, kirimBrosurUmum, kirimBrosurBiaya } = await tanganiPesan("whatsapp", nomor, nama, teks);
+    const hasil = await tanganiPesan("whatsapp", nomor, nama, teks);
+    if (!hasil) return; // panitia sedang menangani chat ini
+    const { balasan, notif, kirimBrosurUmum, kirimBrosurBiaya } = hasil;
     await simulasiMengetik(jid, balasan);
     const bagian = pecah(rapikan(balasan));
     for (const [i, b] of bagian.entries()) {
-      await sock.sendMessage(jid, { text: b }, i === 0 ? { quoted: msg } : {});
+      await kirimWA(jid, { text: b }, i === 0 ? { quoted: msg } : {});
       if (i < bagian.length - 1) await tidur(700);
     }
 
@@ -185,15 +226,15 @@ async function prosesPesan(msg) {
     const brosur = brosurUntuk({ kirimBrosurUmum, kirimBrosurBiaya });
     if (brosur) {
       await tidur(1200);
-      await sock
-        .sendMessage(jid, { image: fs.readFileSync(brosur.jalur), caption: brosur.keterangan })
-        .catch((e) => console.error("[wa] gagal kirim brosur:", e.message));
+      await kirimWA(jid, { image: fs.readFileSync(brosur.jalur), caption: brosur.keterangan }).catch((e) =>
+        console.error("[wa] gagal kirim brosur:", e.message)
+      );
     }
 
     for (const n of notif) await notifyAdmin(n);
   } catch (e) {
     console.error("Gagal membalas WhatsApp:", e.message);
-    await sock.sendMessage(jid, {
+    await kirimWA(jid, {
       text:
         "Mohon maaf, sedang ada gangguan sebentar 🙏 Silakan kirim ulang pesannya, " +
         "atau hubungi panitia langsung di WhatsApp 08170171071.",

@@ -1,8 +1,13 @@
 // Logika bersama untuk Telegram dan WhatsApp
 import { jawab } from "./ai.js";
 import * as db from "./db.js";
+import { sedangDijeda } from "./jeda-admin.js";
 
 export async function tanganiPesan(channel, id, nama, teks) {
+  // Panitia manusia sedang membalas chat ini: bot diam total untuk chat ini saja.
+  // Mengembalikan undefined supaya pemanggil tidak mengirim apa pun.
+  if (sedangDijeda(channel, id)) return;
+
   const cmd = db.deteksiPerintah(teks);
   if (cmd) {
     db.catatMasuk(channel, id, { nama });
