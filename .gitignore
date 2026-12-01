@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+!.env.example
+data/*.json
+!data/.gitkeep
+sesi-wa/
+*.log
+_uji-*.mjs
+tabel-blkk.py
+ekstrak-blkk.py
+pdf-fasilitas.py

@@ -1,0 +1,34 @@
+{
+  "_petunjuk": "topik = bahan follow-up mingguan (diputar bergiliran, AI meracik kalimat baru secara personal). jadwal = broadcast sekali kirim pada waktu tertentu; ubah aktif menjadi true agar terkirim. Format waktu: 2026-12-12T09:00:00+07:00",
+  "topik": [
+    {
+      "judul": "Zero Bullying & CCTV yang Jujur",
+      "isi": "Pondok berkomitmen zero bullying. Pengawasan berlapis: musyrif dan musyrifah mendampingi santri setiap hari, ditambah CCTV di titik strategis seperti koridor, halaman, dan depan kelas. Di dalam kamar asrama putri tidak ada CCTV, justru karena pengawasan di sana dipegang ustadzah, agar batas aurat dan privasi santri tetap terjaga. Sampaikan apa adanya, tanpa membesar-besarkan.",
+      "link": "https://instagram.com/nurulabror.official"
+    },
+    {
+      "judul": "Tahfidz Bersanad & Bahasa",
+      "isi": "Hafalan Al-Qur'an dibimbing guru-guru bersanad dalam Al-Qur'an dan hadis, banyak yang menuntut ilmu di Mesir dan Sudan, disertai pembiasaan bahasa Arab dan Inggris dalam keseharian santri serta kajian kitab kuning.",
+      "link": "https://instagram.com/nurulabror.official"
+    },
+    {
+      "judul": "Kesetaraan Ijazah SPM & MA",
+      "isi": "Pendidikan setara SMP ditempuh melalui Satuan Pendidikan Muadalah (SPM) tingkat Wustha, dan setara SMA melalui Madrasah Aliyah (MA), berizin resmi Kementerian Agama dengan NSPP 500336041196, sehingga ijazahnya diakui negara dan bisa dipakai melanjutkan ke sekolah maupun kampus, termasuk ke Mesir dan Sudan.",
+      "link": "https://wa.me/628170171071?text=Assalamu%27alaikum%2C%20saya%20ingin%20info%20PSB%20Nurul%20Abror"
+    },
+    {
+      "judul": "Kemandirian BLKK & Silaturahmi",
+      "isi": "Santri belajar hidup mandiri dan berwirausaha lewat Abro Mart, bakery, dan koperasi pesantren; pesantren juga menyiapkan Balai Latihan Kerja Komunitas (BLKK) dengan kejuruan Seni Kuliner sebagai bekal keterampilan setelah lulus. Keluarga besar pondok rutin menjaga silaturahmi dengan wali santri.",
+      "link": "https://wa.me/628170171071?text=Assalamu%27alaikum%2C%20saya%20ingin%20info%20PSB%20Nurul%20Abror"
+    }
+  ],
+  "jadwal": [
+    {
+      "id": "contoh-kegiatan-1",
+      "aktif": false,
+      "waktu": "2026-12-20T09:00:00+07:00",
+      "teks": "Assalamu'alaikum, kami mengundang Bapak/Ibu mengikuti kegiatan [NAMA KEGIATAN] pada [TANGGAL]. Info dan dokumentasi bisa dilihat di sini:",
+      "link": "https://instagram.com/nurulabror.official"
+    }
+  ]
+}

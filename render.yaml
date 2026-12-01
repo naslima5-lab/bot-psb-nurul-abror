@@ -1,0 +1,33 @@
+# Berkas ini dibaca otomatis oleh Render saat membuat "Blueprint".
+# Gratis, tanpa kartu kredit. Bot tetap hidup asalkan ada pinger (lihat panduan).
+services:
+  - type: web
+    name: bot-psb-nurul-abror
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: MODE_SERVER
+        value: primary
+      - key: WA_GRATIS
+        value: "ya"
+      - key: FOLLOWUP_AKTIF
+        value: "ya"
+      - key: WA_PAIRING_NUMBER
+        value: "628170171071"
+      - key: GROQ_MODEL
+        value: llama-3.1-8b-instant
+      - key: GROQ_MODEL_CADANGAN
+        value: qwen/qwen3.8-27b
+      - key: GROQ_TEMPERATURE
+        value: "0.75"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: ADMIN_CHAT_ID
+        sync: false
+      - key: SYNC_SECRET
+        sync: false

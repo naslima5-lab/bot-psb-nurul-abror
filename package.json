@@ -1,0 +1,21 @@
+{
+  "name": "bot-psb",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Tim Pelayanan PSB Pondok Pesantren Nurul Abror (Telegram + WhatsApp gratis + AI)",
+  "type": "module",
+  "engines": {
+    "node": ">=20.6"
+  },
+  "scripts": {
+    "start": "node skrip/patch-baileys.mjs && node --env-file=.env index.js",
+    "cek": "node --env-file=.env skrip/cek-sistem.mjs"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "express": "^4.21.0",
+    "grammy": "^1.30.0",
+    "qrcode": "^1.5.4",
+    "qrcode-terminal": "^0.12.0"
+  }
+}
