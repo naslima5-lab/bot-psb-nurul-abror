@@ -1,11 +1,12 @@
 // Server HTTP kecil: halaman QR untuk Hugging Face Spaces (port 7860),
-// endpoint kesehatan, dan endpoint sinkronisasi cadangan dua arah.
+// endpoint kesehatan, endpoint sinkronisasi cadangan dua arah, dan dashboard admin.
 import express from "express";
 import QRCode from "qrcode";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { DIR_DATA, DIR_SESI } from "./lokasi.js";
+import * as db from "./db.js";
 
 const AKAR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -50,7 +51,7 @@ const halaman = (judul, isi) => `<!doctype html>
  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b2b26;color:#eaf7f2;
       margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
  .kartu{background:#0f3a33;border:1px solid #1f6b5c;border-radius:20px;padding:28px 26px;max-width:520px;
-        width:100%;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+         width:100%;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.35)}
  h1{font-size:19px;margin:0 0 6px} p{font-size:14px;line-height:1.6;color:#bfe3d8;margin:8px 0}
  img{width:100%;max-width:360px;image-rendering:pixelated;background:#fff;border-radius:12px;padding:10px}
  .ok{display:inline-block;background:#14b87a;color:#04241c;font-weight:700;border-radius:999px;padding:8px 18px;font-size:14px}
@@ -59,9 +60,114 @@ const halaman = (judul, isi) => `<!doctype html>
 </style></head>
 <body><div class="kartu">${isi}</div></body></html>`;
 
+const halamanAdmin = (judul, isi) => `<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${judul}</title>
+<style>
+  *{box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b2b26;color:#eaf7f2;margin:0;padding:20px}
+  .container{max-width:1200px;margin:0 auto}
+  header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;padding-bottom:15px;border-bottom:1px solid #1f6b5c}
+  h1{font-size:22px;margin:0}
+  .tabs{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap}
+  .tab{background:#0f3a33;border:1px solid #1f6b5c;padding:10px 16px;border-radius:8px;cursor:pointer;color:#eaf7f2;font-size:14px;transition:all .2s}
+  .tab:hover{background:#14b87a;color:#04241c}
+  .tab.active{background:#14b87a;color:#04241c;border-color:#14b87a}
+  .panel{display:none;background:#0f3a33;border:1px solid #1f6b5c;border-radius:12px;padding:20px}
+  .panel.active{display:block}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:20px}
+  .card{background:#08221d;border:1px solid #1f6b5c;border-radius:10px;padding:16px}
+  .card h3{margin:0 0 10px;font-size:15px;color:#14b87a}
+  .stat{font-size:28px;font-weight:700;color:#eaf7f2}
+  .form-group{margin-bottom:16px}
+  label{display:block;margin-bottom:6px;font-size:13px;color:#bfe3d8}
+  input,select,textarea{width:100%;background:#08221d;border:1px solid #1f6b5c;color:#eaf7f2;padding:10px 12px;border-radius:8px;font-size:14px}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:#14b87a}
+  button{background:#14b87a;color:#04241c;border:none;padding:10px 20px;border-radius:8px;font-weight:600;cursor:pointer;font-size:14px}
+  button:hover{background:#18d48c}
+  button.secondary{background:#1f6b5c;color:#eaf7f2}
+  button.danger{background:#c0392b;color:#fff}
+  button:disabled{opacity:0.5;cursor:not-allowed}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:10px;text-align:left;border-bottom:1px solid #1f6b5c}
+  th{background:#08221d;color:#14b87a;font-weight:600}
+  tr:hover{background:#08221d}
+  .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600}
+  .badge-calon{background:#3498db;color:#fff}
+  .badge-wali{background:#2ecc71;color:#fff}
+  .badge-guru{background:#f39c12;color:#fff}
+  .badge-alumni{background:#9b59b6;color:#fff}
+  .badge-donatur{background:#e74c3c;color:#fff}
+  .badge-empty{background:#7f8c8d;color:#fff}
+  .login-form{max-width:400px;margin:40px auto;padding:30px;background:#0f3a33;border:1px solid #1f6b5c;border-radius:16px}
+  .login-form h2{margin:0 0 20px;text-align:center;color:#14b87a}
+  .alert{padding:12px;border-radius:8px;margin-bottom:16px;font-size:13px}
+  .alert-error{background:#c0392b22;border:1px solid #c0392b;color:#f5b7b1}
+  .alert-success{background:#14b87a22;border:1px solid #14b87a;color:#7ddfb5}
+  .textarea-rows{height:100px;resize:vertical}
+  .checkbox-label{display:flex;align-items:center;gap:8px;cursor:pointer}
+  .modal{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.7);z-index:1000;align-items:center;justify-content:center}
+  .modal.active{display:flex}
+  .modal-content{background:#0f3a33;border:1px solid #1f6b5c;border-radius:12px;padding:24px;max-width:600px;width:90%;max-height:80vh;overflow:auto}
+  .modal-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+  .modal-header h3{margin:0;color:#14b87a}
+  .btn-close{background:none;border:none;color:#bfe3d8;font-size:24px;cursor:pointer}
+  .stats-row{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+  .stat-box{flex:1;min-width:150px;background:#08221d;border:1px solid #1f6b5c;border-radius:10px;padding:16px;text-align:center}
+  .stat-box .num{font-size:24px;font-weight:700;color:#14b87a}
+  .stat-box .label{font-size:12px;color:#bfe3d8;margin-top:4px}
+  .form-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+  .progress{height:6px;background:#08221d;border-radius:3px;overflow:hidden;margin-top:8px}
+  .progress-bar{height:100%;background:#14b87a;transition:width .3s}
+  .log-area{background:#08221d;border:1px solid #1f6b5c;border-radius:8px;padding:12px;font-family:monospace;font-size:12px;max-height:300px;overflow:auto;color:#bfe3d8}
+  .log-line{margin:2px 0}
+  .log-info{color:#3498db}
+  .log-success{color:#2ecc71}
+  .log-warn{color:#f39c12}
+  .log-error{color:#e74c3c}
+</style></head>
+<body>
+<div class="container">
+  <header>
+    <h1>${judul}</h1>
+    <a href="/" style="color:#14b87a;text-decoration:none;font-size:14px">← Kembali ke QR</a>
+  </header>
+  ${isi}
+</div>
+</body></html>`;
+
+function cekAdminLogin(req) {
+  const pass = req.cookies?.admin_pass || req.headers["x-admin-pass"] || "";
+  const envPass = process.env.ADMIN_PANEL_PASS || "NurulAbror2026!#";
+  return pass === envPass;
+}
+
+function requireAdmin(req, res, next) {
+  if (!cekAdminLogin(req)) {
+    if (req.path.startsWith("/admin/api")) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+    return res.redirect("/admin/login");
+  }
+  next();
+}
+
 export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
   const app = express();
   app.use(express.json({ limit: "30mb" }));
+  app.use(express.urlencoded({ extended: true, limit: "30mb" }));
+
+  // Simple cookie parser for admin login
+  app.use((req, res, next) => {
+    req.cookies = {};
+    const cookieHeader = req.headers.cookie || "";
+    cookieHeader.split(";").forEach(c => {
+      const [k, ...v] = c.trim().split("=");
+      if (k) req.cookies[k] = decodeURIComponent(v.join("="));
+    });
+    next();
+  });
 
   const rahasia = () => process.env.SYNC_SECRET || process.env.TELEGRAM_BOT_TOKEN || "";
 
@@ -126,6 +232,405 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     });
   });
 
+  // ======================= ADMIN DASHBOARD =======================
+  
+  // Login page
+  app.get("/admin/login", (req, res) => {
+    if (cekAdminLogin(req)) return res.redirect("/admin");
+    const error = req.query.error ? "Password salah. Minimal 16 karakter." : "";
+    res.type("html").send(halamanAdmin("Login Admin PSB", `
+      <div class="login-form">
+        <h2>🔐 Panel Admin PSB</h2>
+        ${error ? `<div class="alert alert-error">${error}</div>` : ""}
+        <form method="POST" action="/admin/login">
+          <div class="form-group">
+            <label>Password Admin</label>
+            <input type="password" name="password" placeholder="Masukkan ADMIN_PANEL_PASS" required autocomplete="current-password">
+          </div>
+          <button type="submit" style="width:100%">Masuk</button>
+        </form>
+        <p style="margin-top:16px;font-size:12px;color:#7f8c8d;text-align:center">
+          Default: <code>NurulAbror2026!#</code> (set env ADMIN_PANEL_PASS untuk mengubah)
+        </p>
+      </div>
+    `));
+  });
+
+  app.post("/admin/login", (req, res) => {
+    const envPass = process.env.ADMIN_PANEL_PASS || "NurulAbror2026!#";
+    if (req.body.password === envPass) {
+      res.cookie("admin_pass", envPass, { httpOnly: true, sameSite: "lax", maxAge: 7 * 24 * 3600000 });
+      return res.redirect("/admin");
+    }
+    res.redirect("/admin/login?error=1");
+  });
+
+  app.get("/admin/logout", (req, res) => {
+    res.clearCookie("admin_pass");
+    res.redirect("/admin/login");
+  });
+
+  // Main admin dashboard
+  app.get("/admin", requireAdmin, (req, res) => {
+    const r = db.ringkasan();
+    res.type("html").send(halamanAdmin("Dashboard Admin PSB", `
+      <div class="stats-row">
+        <div class="stat-box"><div class="num">${r.total}</div><div class="label">Total Kontak</div></div>
+        <div class="stat-box"><div class="num">${r.telegram}</div><div class="label">Telegram</div></div>
+        <div class="stat-box"><div class="num">${r.whatsapp}</div><div class="label">WhatsApp</div></div>
+        <div class="stat-box"><div class="num">${r.aktif7hari}</div><div class="label">Aktif 7 Hari</div></div>
+        <div class="stat-box"><div class="num">${r.berhenti}</div><div class="label">Berhenti</div></div>
+        <div class="stat-box"><div class="num">${r.leads.length}</div><div class="label">Calon Pendaftar</div></div>
+      </div>
+      
+      <div class="tabs">
+        <button class="tab active" onclick="showTab('kontak')">👥 Kontak</button>
+        <button class="tab" onclick="showTab('tagihan')">💰 Tagihan & Pengumuman</button>
+        <button class="tab" onclick="showTab('jadwal')">📅 Jadwal Mengajar</button>
+        <button class="tab" onclick="showTab('kirim')">📤 Kirim Terjadwal</button>
+        <button class="tab" onclick="showTab('grup')">👥 Grup WA</button>
+        <button class="tab" onclick="showTab('impor')">📥 Impor CSV</button>
+      </div>
+
+      <!-- TAB KONTAK -->
+      <div id="panel-kontak" class="panel active">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+          <h3 style="margin:0">Daftar Kontak</h3>
+          <button onclick="bukaModalTambahKontak()">+ Tambah Kontak</button>
+        </div>
+        <div style="overflow-x:auto">
+          <table id="tabel-kontak">
+            <thead><tr><th>Nama</th><th>Nomor/ID</th><th>Channel</th><th>Kategori</th><th>Keterangan</th><th>Izin</th><th>Berhenti</th><th>Aksi</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB TAGIHAN & PENGUMUMAN -->
+      <div id="panel-tagihan" class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+          <h3 style="margin:0">Tagihan & Pengumuman Wali Santri</h3>
+          <button onclick="bukaModalTambahTagihan()">+ Buat Tagihan/Pengumuman</button>
+        </div>
+        <div style="margin-bottom:16px;padding:12px;background:#08221d;border:1px solid #1f6b5c;border-radius:8px;font-size:13px;color:#bfe3d8">
+          <strong>Variabel yang tersedia:</strong> <code>{nama}</code> → nama wali santri, <code>{keterangan}</code> → rincian nominal/iuran dari database kontak
+        </div>
+        <div id="daftar-tagihan"></div>
+      </div>
+
+      <!-- TAB JADWAL MENGAJAR -->
+      <div id="panel-jadwal" class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+          <h3 style="margin:0">Jadwal Mengajar & Pengingat Guru</h3>
+          <button onclick="bukaModalTambahJadwal()">+ Tambah Jadwal</button>
+        </div>
+        <div style="margin-bottom:16px;padding:12px;background:#08221d;border:1px solid #1f6b5c;border-radius:8px;font-size:13px;color:#bfe3d8">
+          <strong>Auto-Reminder:</strong> 30 menit sebelum jam mengajar (WA/Telegram) + Rekap pagi pukul 06:30 WIB
+        </div>
+        <div style="overflow-x:auto">
+          <table id="tabel-jadwal">
+            <thead><tr><th>Hari</th><th>Jam</th><th>Mata Pelajaran/Kitab</th><th>Kelas</th><th>Nama Guru</th><th>Nomor WA</th><th>Aktif</th><th>Aksi</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB KIRIM TERJADWAL -->
+      <div id="panel-kirim" class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+          <h3 style="margin:0">Pengiriman Terjadwal</h3>
+          <button onclick="bukaModalTambahKirim()">+ Buat Pengiriman</button>
+        </div>
+        <div style="overflow-x:auto">
+          <table id="tabel-kirim">
+            <thead><tr><th>Judul</th><th>Target</th><th>Waktu</th><th>Brosur</th><th>Status</th><th>Aksi</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB GRUP WA -->
+      <div id="panel-grup" class="panel">
+        <div style="margin-bottom:16px;padding:12px;background:#08221d;border:1px solid #1f6b5c;border-radius:8px">
+          <h4 style="margin:0 0 12px;color:#14b87a">📱 Grup WhatsApp</h4>
+          <button onclick="refreshGrupWA()" style="margin-right:8px">🔄 Ambil Daftar Grup</button>
+          <span id="grup-status" style="color:#bfe3d8;font-size:13px"></span>
+        </div>
+        <div style="overflow-x:auto">
+          <table id="tabel-grup">
+            <thead><tr><th>Nama Grup</th><th>ID Grup</th><th>Jumlah Anggota</th><th>Dikirim</th><th>Aksi</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB IMPOR CSV -->
+      <div id="panel-impor" class="panel">
+        <h3 style="margin:0 0 16px">Impor Kontak Massal (CSV)</h3>
+        <div style="background:#08221d;border:1px solid #1f6b5c;border-radius:8px;padding:16px;margin-bottom:20px">
+          <p style="margin:0 0 12px;font-size:13px;color:#bfe3d8">
+            Format CSV: <code>nomor,nama,izin,kode,keterangan</code><br>
+            <strong>kode:</strong> CALON_SANTRI | WALI_SANTRI | GURU | ALUMNI | DONATUR<br>
+            <strong>izin:</strong> harus "ya" (wajib persetujuan)
+          </p>
+          <form id="form-impor" enctype="multipart/form-data">
+            <div class="form-group">
+              <label>File CSV</label>
+              <input type="file" name="csv" accept=".csv" required>
+            </div>
+            <button type="submit">Impor</button>
+          </form>
+          <div id="hasil-impor" style="margin-top:16px"></div>
+        </div>
+        <h4 style="margin:16px 0 8px">Atau Paste CSV Langsung:</h4>
+        <form id="form-impor-teks">
+          <div class="form-group">
+            <textarea name="csvTeks" class="textarea-rows" placeholder="nomor,nama,izin,kode,keterangan&#10;628123456789,Budi,ya,WALI_SANTRI,Iuran SPP Januari&#10;628123456788,Siti,ya,CALON_SANTRI,"></textarea>
+          </div>
+          <button type="submit">Impor dari Teks</button>
+        </form>
+        <div id="hasil-impor-teks" style="margin-top:16px"></div>
+      </div>
+    `));
+  });
+
+  // Admin API endpoints
+  app.get("/admin/api/kontak", requireAdmin, (req, res) => {
+    const { channel, kode } = req.query;
+    let data = db.semua();
+    if (channel) data = data.filter(c => c.channel === channel);
+    if (kode) data = data.filter(c => c.kode === kode);
+    res.json(data);
+  });
+
+  app.post("/admin/api/kontak", requireAdmin, (req, res) => {
+    try {
+      const { channel, id, nama, kode, keterangan, izin } = req.body;
+      if (!channel || !id) return res.status(400).json({ error: "channel dan id wajib diisi" });
+      const k = db.kunci(channel, id);
+      const existing = db.ambil(channel, id);
+      const item = {
+        channel, id: String(id), nama: nama || "",
+        kode: kode || "", keterangan: keterangan || "",
+        izin: izin !== false, berhenti: false,
+        sumber: "manual", dibuat: existing?.dibuat || Date.now(),
+        terakhirMasuk: 0, terakhirFollowup: 0,
+        jumlahFollowup: 0, tanpaBalasan: 0, riwayatKirim: [], lead: {},
+      };
+      db.ubah(channel, id, item);
+      res.json({ success: true, data: item });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete("/admin/api/kontak", requireAdmin, (req, res) => {
+    try {
+      const { channel, id } = req.body;
+      if (!channel || !id) return res.status(400).json({ error: "channel dan id wajib diisi" });
+      db.ubah(channel, id, { berhenti: true, izin: false });
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get("/admin/api/tagihan", requireAdmin, (req, res) => {
+    res.json(db.tagihanSemua());
+  });
+
+  app.post("/admin/api/tagihan", requireAdmin, (req, res) => {
+    try {
+      const item = db.tagihanSimpan(req.body);
+      res.json({ success: true, data: item });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete("/admin/api/tagihan", requireAdmin, (req, res) => {
+    try {
+      db.tagihanHapus(req.body.id);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post("/admin/api/tagihan/kirim", requireAdmin, async (req, res) => {
+    try {
+      const { id, targetKode, customMessage } = req.body;
+      const tagihan = db.tagihanAmbil(id);
+      if (!tagihan) return res.status(404).json({ error: "Tagihan tidak ditemukan" });
+      
+      const targets = db.filterKontak({ kode: targetKode || "WALI_SANTRI", izin: true, berhenti: false });
+      let sent = 0;
+      const errors = [];
+      
+      for (const c of targets) {
+        try {
+          let pesan = tagihan.isi;
+          if (customMessage) pesan = customMessage;
+          pesan = pesan.replace(/{nama}/g, c.nama || "Bapak/Ibu");
+          pesan = pesan.replace(/{keterangan}/g, c.keterangan || tagihan.keteranganDefault || "");
+          
+          if (c.channel === "whatsapp") {
+            const { kirimWAGratis } = await import("./whatsapp-gratis.js");
+            await kirimWAGratis(c.id, pesan);
+          } else {
+            const { kirimTelegram } = await import("./telegram.js");
+            await kirimTelegram(c.id, pesan);
+          }
+          sent++;
+          await new Promise(r => setTimeout(r, 25000 + Math.random() * 30000)); // 25-55 detik
+          if (sent % 15 === 0) await new Promise(r => setTimeout(r, 12 * 60 * 1000)); // 12 menit
+          if (sent >= 100) break; // batas 100/hari
+        } catch (e) {
+          errors.push(`${c.nama}: ${e.message}`);
+        }
+      }
+      
+      res.json({ success: true, sent, errors });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get("/admin/api/jadwal", requireAdmin, (req, res) => {
+    res.json(db.jadwalSemua());
+  });
+
+  app.post("/admin/api/jadwal", requireAdmin, (req, res) => {
+    try {
+      const item = db.jadwalSimpan(req.body);
+      res.json({ success: true, data: item });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete("/admin/api/jadwal", requireAdmin, (req, res) => {
+    try {
+      db.jadwalHapus(req.body.id);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get("/admin/api/kirim", requireAdmin, (req, res) => {
+    res.json(db.kirimTerjadwalSemua());
+  });
+
+  app.post("/admin/api/kirim", requireAdmin, (req, res) => {
+    try {
+      const item = db.kirimTerjadwalSimpan(req.body);
+      res.json({ success: true, data: item });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete("/admin/api/kirim", requireAdmin, (req, res) => {
+    try {
+      db.kirimTerjadwalHapus(req.body.id);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post("/admin/api/kirim/eksekusi", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.body;
+      const item = db.kirimTerjadwalAmbil(id);
+      if (!item) return res.status(404).json({ error: "Pengiriman tidak ditemukan" });
+      
+      let sent = 0;
+      const errors = [];
+      
+      if (item.target === "grup" && item.grupIds) {
+        const { sock } = await import("./whatsapp-gratis.js");
+        if (sock) {
+          for (const gid of item.grupIds) {
+            try {
+              await sock.sendMessage(gid, { text: item.isi });
+              sent++;
+              await new Promise(r => setTimeout(r, 25000 + Math.random() * 30000));
+            } catch (e) {
+              errors.push(`Grup ${gid}: ${e.message}`);
+            }
+          }
+        }
+      } else {
+        const kodeTarget = item.targetKode || "WALI_SANTRI";
+        const kontakList = db.filterKontak({ kode: kodeTarget, izin: true, berhenti: false });
+        for (const c of kontakList) {
+          if (sent >= 100) break;
+          try {
+            let pesan = item.isi.replace(/{nama}/g, c.nama || "Bapak/Ibu");
+            if (c.channel === "whatsapp") {
+              const { kirimWAGratis } = await import("./whatsapp-gratis.js");
+              await kirimWAGratis(c.id, pesan);
+            } else {
+              const { kirimTelegram } = await import("./telegram.js");
+              await kirimTelegram(c.id, pesan);
+            }
+            sent++;
+            await new Promise(r => setTimeout(r, 25000 + Math.random() * 30000));
+            if (sent % 15 === 0) await new Promise(r => setTimeout(r, 12 * 60 * 1000));
+          } catch (e) {
+            errors.push(`${c.nama}: ${e.message}`);
+          }
+        }
+      }
+      
+      db.kirimTerjadwalSimpan({ ...item, terakhirKirim: new Date().toISOString(), totalTerkirim: (item.totalTerkirim || 0) + sent });
+      
+      res.json({ success: true, sent, errors });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post("/admin/api/grup/refresh", requireAdmin, async (req, res) => {
+    try {
+      const { sock } = await import("./whatsapp-gratis.js");
+      if (!sock) return res.status(503).json({ error: "WhatsApp belum tersambung" });
+      
+      const groups = await sock.groupFetchAllParticipating();
+      const groupList = Object.values(groups).map(g => ({
+        id: g.id,
+        subject: g.subject,
+        participants: g.participants?.length || 0,
+      }));
+      
+      res.json({ success: true, groups: groupList });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post("/admin/api/impor/csv", requireAdmin, (req, res) => {
+    try {
+      res.json({ success: true, message: "Gunakan form impor di halaman" });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post("/admin/api/impor/teks", requireAdmin, (req, res) => {
+    try {
+      const { csvTeks } = req.body;
+      const count = db.imporCsvManual(csvTeks);
+      res.json({ success: true, imported: count });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ======================= END ADMIN DASHBOARD =======================
+
   // Ekspor cadangan: kontak, jadwal follow-up, dan sesi WhatsApp.
   app.get("/sync/export", (req, res) => {
     if (!rahasia() || req.get("x-sync-secret") !== rahasia()) {
@@ -154,7 +659,6 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       if (typeof isiBase64 !== "string") continue;
       if (!relatif.startsWith("data/") && !relatif.startsWith("sesi-wa/")) continue;
       if (relatif.includes("..")) continue;
-      // Jangan menimpa berkas sesi saat WhatsApp sedang tersambung: bisa merusak tautan.
       if (relatif.startsWith("sesi-wa/") && siapKirim()) {
         dilewati.push(relatif);
         continue;
@@ -163,7 +667,6 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       if (!tujuan) continue;
       try {
         fs.mkdirSync(dirname(tujuan), { recursive: true });
-        // Tulis lewat berkas sementara supaya data lama tidak rusak bila proses terhenti.
         const sementara = `${tujuan}.tmp-${Date.now()}`;
         fs.writeFileSync(sementara, Buffer.from(isiBase64, "base64"));
         fs.renameSync(sementara, tujuan);
@@ -177,7 +680,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
 
   const port = Number(process.env.PORT || 7860);
   const server = app.listen(port, "0.0.0.0", () => {
-    console.log(`Server web (halaman QR) berjalan di port ${port}`);
+    console.log(`Server web (halaman QR + Admin Dashboard) berjalan di port ${port}`);
   });
   return server;
 }

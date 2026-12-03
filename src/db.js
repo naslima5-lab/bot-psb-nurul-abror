@@ -6,7 +6,13 @@ import { DIR_DATA } from "./lokasi.js";
 
 const DIR = pathToFileURL(DIR_DATA.endsWith("/") || DIR_DATA.endsWith("\\") ? DIR_DATA : `${DIR_DATA}/`);
 const FILE = pathToFileURL(join(DIR_DATA, "kontak.json"));
+const FILE_JADWAL = pathToFileURL(join(DIR_DATA, "jadwal-mengajar.json"));
+const FILE_TAGIHAN = pathToFileURL(join(DIR_DATA, "tagihan.json"));
+const FILE_KIRIM_TERJADWAL = pathToFileURL(join(DIR_DATA, "kirim-terjadwal.json"));
 let data = {};
+let jadwalData = {};
+let tagihanData = {};
+let kirimTerjadwalData = {};
 
 // Baca file dengan aman: buang BOM (Notepad/Excel/PowerShell bisa menambahkannya),
 // dan bila isinya rusak, simpan salinannya dulu agar data tidak hilang diam-diam.
@@ -31,14 +37,60 @@ function muat() {
   }
 }
 
+function muatJadwal() {
+  try {
+    const teks = fs.readFileSync(FILE_JADWAL, "utf8").replace(/^\uFEFF/, "").trim();
+    return teks ? JSON.parse(teks) : {};
+  } catch {
+    return {};
+  }
+}
+
+function muatTagihan() {
+  try {
+    const teks = fs.readFileSync(FILE_TAGIHAN, "utf8").replace(/^\uFEFF/, "").trim();
+    return teks ? JSON.parse(teks) : {};
+  } catch {
+    return {};
+  }
+}
+
+function muatKirimTerjadwal() {
+  try {
+    const teks = fs.readFileSync(FILE_KIRIM_TERJADWAL, "utf8").replace(/^\uFEFF/, "").trim();
+    return teks ? JSON.parse(teks) : {};
+  } catch {
+    return {};
+  }
+}
+
 data = muat();
+jadwalData = muatJadwal();
+tagihanData = muatTagihan();
+kirimTerjadwalData = muatKirimTerjadwal();
 
 function simpan() {
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(FILE, JSON.stringify(data, null, 2));
 }
 
+function simpanJadwal() {
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.writeFileSync(FILE_JADWAL, JSON.stringify(jadwalData, null, 2));
+}
+
+function simpanTagihan() {
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.writeFileSync(FILE_TAGIHAN, JSON.stringify(tagihanData, null, 2));
+}
+
+function simpanKirimTerjadwal() {
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.writeFileSync(FILE_KIRIM_TERJADWAL, JSON.stringify(kirimTerjadwalData, null, 2));
+}
+
 const kunci = (ch, id) => `${ch}:${id}`;
+const KATEGORI_VALID = ["CALON_SANTRI", "WALI_SANTRI", "GURU", "ALUMNI", "DONATUR"];
 
 export function ambil(ch, id) { return data[kunci(ch, id)]; }
 export function semua() { return Object.values(data); }
@@ -49,6 +101,7 @@ export function catatMasuk(ch, id, { nama = "", pertanyaan = "" } = {}) {
     channel: ch, id: String(id), nama: "", izin: true, berhenti: false,
     sumber: "chat", dibuat: Date.now(), terakhirMasuk: 0, terakhirFollowup: 0,
     jumlahFollowup: 0, tanpaBalasan: 0, riwayatKirim: [], lead: {},
+    kode: "", keterangan: "",
   };
   c.terakhirMasuk = Date.now();
   c.tanpaBalasan = 0; // dia membalas, jadi hitungan di-reset
@@ -66,6 +119,48 @@ export function ubah(ch, id, patch) {
   simpan();
 }
 
+// Jadwal Mengajar Functions
+export function jadwalSemua() { return Object.values(jadwalData); }
+export function jadwalAmbil(id) { return jadwalData[id]; }
+export function jadwalSimpan(item) {
+  const id = item.id || `jdw_${Date.now()}`;
+  jadwalData[id] = { ...item, id, dibuat: jadwalData[id]?.dibuat || Date.now(), diperbarui: Date.now() };
+  simpanJadwal();
+  return jadwalData[id];
+}
+export function jadwalHapus(id) {
+  delete jadwalData[id];
+  simpanJadwal();
+}
+
+// Tagihan Functions
+export function tagihanSemua() { return Object.values(tagihanData); }
+export function tagihanAmbil(id) { return tagihanData[id]; }
+export function tagihanSimpan(item) {
+  const id = item.id || `tgh_${Date.now()}`;
+  tagihanData[id] = { ...item, id, dibuat: tagihanData[id]?.dibuat || Date.now(), diperbarui: Date.now() };
+  simpanTagihan();
+  return tagihanData[id];
+}
+export function tagihanHapus(id) {
+  delete tagihanData[id];
+  simpanTagihan();
+}
+
+// Kirim Terjadwal Functions
+export function kirimTerjadwalSemua() { return Object.values(kirimTerjadwalData); }
+export function kirimTerjadwalAmbil(id) { return kirimTerjadwalData[id]; }
+export function kirimTerjadwalSimpan(item) {
+  const id = item.id || `ktj_${Date.now()}`;
+  kirimTerjadwalData[id] = { ...item, id, dibuat: kirimTerjadwalData[id]?.dibuat || Date.now(), diperbarui: Date.now() };
+  simpanKirimTerjadwal();
+  return kirimTerjadwalData[id];
+}
+export function kirimTerjadwalHapus(id) {
+  delete kirimTerjadwalData[id];
+  simpanKirimTerjadwal();
+}
+
 // Impor kontak hanya jika sudah ada persetujuan (izin = ya)
 export function imporCsv() {
   let teks;
@@ -76,17 +171,53 @@ export function imporCsv() {
   for (const baris of teks.split(/\r?\n/)) {
     const b = baris.trim();
     if (!b || b.startsWith("#") || b.toLowerCase().startsWith("nomor")) continue;
-    const [nomorMentah, nama = "", izin = ""] = b.split(",").map((s) => s.trim());
+    const [nomorMentah, nama = "", izin = "", kode = "", keterangan = ""] = b.split(",").map((s) => s.trim());
     if (izin.toLowerCase() !== "ya") continue; // wajib ada persetujuan
     let nomor = nomorMentah.replace(/\D/g, "");
     if (nomor.startsWith("0")) nomor = "62" + nomor.slice(1);
     if (nomor.length < 10) continue;
     const k = kunci("whatsapp", nomor);
     if (data[k]) continue;
+    const kodeBersih = kode.toUpperCase();
+    if (kodeBersih && !KATEGORI_VALID.includes(kodeBersih)) {
+      console.warn(`[impor] Kode kategori tidak valid: ${kode}, diabaikan`);
+    }
     data[k] = {
       channel: "whatsapp", id: nomor, nama, izin: true, berhenti: false,
       sumber: "impor", dibuat: Date.now(), terakhirMasuk: 0, terakhirFollowup: 0,
       jumlahFollowup: 0, tanpaBalasan: 0, riwayatKirim: [], lead: {},
+      kode: KATEGORI_VALID.includes(kodeBersih) ? kodeBersih : "",
+      keterangan: keterangan || "",
+    };
+    baru++;
+  }
+  if (baru) simpan();
+  return baru;
+}
+
+export function imporCsvManual(teks) {
+  teks = teks.replace(/^\uFEFF/, "");
+  let baru = 0;
+  for (const baris of teks.split(/\r?\n/)) {
+    const b = baris.trim();
+    if (!b || b.startsWith("#") || b.toLowerCase().startsWith("nomor")) continue;
+    const [nomorMentah, nama = "", izin = "", kode = "", keterangan = ""] = b.split(",").map((s) => s.trim());
+    if (izin.toLowerCase() !== "ya") continue;
+    let nomor = nomorMentah.replace(/\D/g, "");
+    if (nomor.startsWith("0")) nomor = "62" + nomor.slice(1);
+    if (nomor.length < 10) continue.
+    const k = kunci("whatsapp", nomor);
+    if (data[k]) continue;
+    const kodeBersih = kode.toUpperCase();
+    if (kodeBersih && !KATEGORI_VALID.includes(kodeBersih)) {
+      console.warn(`[impor] Kode kategori tidak valid: ${kode}, diabaikan`);
+    }
+    data[k] = {
+      channel: "whatsapp", id: nomor, nama, izin: true, berhenti: false,
+      sumber: "impor", dibuat: Date.now(), terakhirMasuk: 0, terakhirFollowup: 0,
+      jumlahFollowup: 0, tanpaBalasan: 0, riwayatKirim: [], lead: {},
+      kode: KATEGORI_VALID.includes(kodeBersih) ? kodeBersih : "",
+      keterangan: keterangan || "",
     };
     baru++;
   }
@@ -114,5 +245,19 @@ export function ringkasan() {
     berhenti: k.filter((c) => c.berhenti).length,
     aktif7hari: k.filter((c) => c.terakhirMasuk > seminggu).length,
     leads: k.filter((c) => c.lead && (c.lead.nama_calon || c.lead.jenjang)),
+    byKode: KATEGORI_VALID.reduce((acc, kat) => {
+      acc[kat] = k.filter((c) => c.kode === kat).length;
+      return acc;
+    }, {}),
   };
+}
+
+export function filterKontak({ channel, kode, izin, berhenti }) {
+  return Object.values(data).filter(c => {
+    if (channel && c.channel !== channel) return false;
+    if (kode && c.kode !== kode) return false;
+    if (izin !== undefined && c.izin !== izin) return false;
+    if (berhenti !== undefined && c.berhenti !== berhenti) return false;
+    return true;
+  });
 }
