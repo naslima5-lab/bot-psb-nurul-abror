@@ -24,6 +24,7 @@ const BERKAS_DATA = [
   "admin-users.json",
   "admin-log.json",
   "antrean-kirim.json",
+  "aturan-kategori.json",
 ];
 const MANIFEST = "awan/daftar.json";
 

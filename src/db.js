@@ -9,6 +9,7 @@ const FILE = pathToFileURL(join(DIR_DATA, "kontak.json"));
 const FILE_JADWAL = pathToFileURL(join(DIR_DATA, "jadwal-mengajar.json"));
 const FILE_TAGIHAN = pathToFileURL(join(DIR_DATA, "tagihan.json"));
 const FILE_KIRIM_TERJADWAL = pathToFileURL(join(DIR_DATA, "kirim-terjadwal.json"));
+const FILE_ATURAN = pathToFileURL(join(DIR_DATA, "aturan-kategori.json"));
 let data = {};
 let jadwalData = {};
 let tagihanData = {};
@@ -68,6 +69,30 @@ data = muat();
 jadwalData = muatJadwal();
 tagihanData = muatTagihan();
 kirimTerjadwalData = muatKirimTerjadwal();
+
+// Muat ulang semua data dari disk (dipakai setelah pemulihan cadangan awan).
+export function muatUlang() {
+  data = muat();
+  jadwalData = muatJadwal();
+  tagihanData = muatTagihan();
+  kirimTerjadwalData = muatKirimTerjadwal();
+}
+
+// Aturan pengelompokan kategori (perintah dari admin, dipakai AI saat klasifikasi).
+const ATURAN_DEFAULT = `Kelompokkan berdasarkan kata kunci pada nama/teks:
+- GURU: ustadz, ustadzah, guru, tendik, pegawai, karyawan, admin.
+- WALI_SANTRI: wali, orang tua, ayah, ibu, bapak, ibu santri.
+- CALON_SANTRI: calon, pendaftar, daftar, santri baru.
+- ALUMNI: alumni, mantan, lulusan.
+- DONATUR: donatur, donasi, pendukung, sponsor.
+Bila tidak ada kata kunci yang cocok, kosongkan kode.`;
+export function ambilAturan() {
+  try { const t = fs.readFileSync(FILE_ATURAN, "utf8").replace(/^\uFEFF/, "").trim(); return t || ATURAN_DEFAULT; } catch { return ATURAN_DEFAULT; }
+}
+export function simpanAturan(teks) {
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.writeFileSync(FILE_ATURAN, String(teks || "").trim() || ATURAN_DEFAULT);
+}
 
 function simpan() {
   fs.mkdirSync(DIR, { recursive: true });

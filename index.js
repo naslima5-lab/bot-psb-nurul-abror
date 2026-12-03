@@ -42,11 +42,9 @@ async function matikanBot() {
   await stopWhatsAppGratis();
 }
 
-// Halaman QR + /health + /sync selalu hidup, baik di laptop maupun di server.
-mulaiServer({ siapKirim, gambarQrTerkini, mode: SIAGA ? "standby" : "primary" });
-
-// Sebelum WhatsApp dinyalakan: pulihkan kontak + sesi dari cadangan awan bila
-// disk server masih kosong (misalnya server gratis baru selesai restart).
+// Sebelum apa pun menyentuh data: pulihkan kontak + sesi dari cadangan awan bila
+// disk server masih kosong (misalnya server gratis baru selesai restart), lalu
+// muat ulang data ke memori agar dashboard langsung menampilkan kontak yang pulih.
 if (AWAN_AKTIF) {
   try {
     await pulihkan({ onLog: (m) => console.log(m) });
@@ -54,6 +52,11 @@ if (AWAN_AKTIF) {
     console.log(`[awan] pemulihan dilewati: ${e.message}`);
   }
 }
+const { muatUlang } = await import("./src/db.js");
+muatUlang();
+
+// Halaman QR + /health + /sync selalu hidup, baik di laptop maupun di server.
+mulaiServer({ siapKirim, gambarQrTerkini, mode: SIAGA ? "standby" : "primary" });
 
 if (SIAGA) {
   mulaiStandby({

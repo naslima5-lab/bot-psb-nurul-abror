@@ -197,7 +197,20 @@ async function muatStatusKlasifikasi() {
     const d = await res.json();
     const el = document.getElementById('klasifikasi-sisa');
     if (el) el.textContent = d.sisa > 0 ? (d.sisa + ' kontak belum berkategori') : '✅ semua kontak sudah berkategori';
+    if (!document.getElementById('aturan-kategori')?.value) {
+      const r = await fetch('/admin/api/kontak/aturan');
+      const da = await r.json();
+      const ta = document.getElementById('aturan-kategori');
+      if (ta && da.aturan) ta.value = da.aturan;
+    }
   } catch {}
+}
+
+async function simpanAturan() {
+  const aturan = document.getElementById('aturan-kategori')?.value || '';
+  const r = await fetch('/admin/api/kontak/aturan', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({aturan})});
+  const d = await r.json();
+  showStatus(d.success ? '✅' : '❌', d.success ? 'Aturan Disimpan' : 'Gagal', d.success ? 'AI akan mengikuti aturan ini saat klasifikasi' : (d.error || ''));
 }
 
 async function klasifikasiAI() {
@@ -1069,11 +1082,16 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
             <button onclick="bukaModalTambahKontak()">+ Tambah Kontak</button>
           </div>
         </div>
-        <div style="background:#0a1f2e;border:1px solid #1e6b8c;border-radius:8px;padding:12px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-          <div style="font-size:13px;color:#bfe3d8">
+        <div style="background:#0a1f2e;border:1px solid #1e6b8c;border-radius:8px;padding:12px;margin-bottom:16px">
+          <div style="font-size:13px;color:#bfe3d8;margin-bottom:8px">
             🤖 <strong>Kelompokkan otomatis dengan AI</strong> — <span id="klasifikasi-sisa">-</span>
           </div>
+          <div class="form-group" style="margin-bottom:8px">
+            <label>Aturan Pengelompokan (perintah Anda — AI mengikuti ini, bukan menebak sendiri)</label>
+            <textarea id="aturan-kategori" class="textarea-rows" placeholder="Tulis kata kunci & kategorinya, contoh:&#10;guru/ustadz -> GURU&#10;wali/orang tua -> WALI_SANTRI"></textarea>
+          </div>
           <div style="display:flex;gap:8px">
+            <button type="button" class="secondary" onclick="simpanAturan()">💾 Simpan Aturan</button>
             <button type="button" onclick="klasifikasiAI()">🤖 Mulai Klasifikasi AI</button>
           </div>
         </div>
@@ -1612,6 +1630,15 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     res.json({ sisa: db.jumlahBelumDiklasifikasi() });
   });
 
+  app.get("/admin/api/kontak/aturan", requireAdmin, (req, res) => {
+    res.json({ aturan: db.ambilAturan() });
+  });
+
+  app.post("/admin/api/kontak/aturan", requireAdmin, (req, res) => {
+    db.simpanAturan(req.body?.aturan || "");
+    res.json({ success: true, aturan: db.ambilAturan() });
+  });
+
   // Status antrian pengiriman
   app.get("/admin/api/antrean/status", requireAdmin, async (req, res) => {
     const { statusAntrean } = await import("./antrean.js");
@@ -1625,7 +1652,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       if (!batch.length) return res.json({ success: true, diproses: 0, sisa: 0, pesan: "Semua kontak sudah berkategori" });
       await notifyProgress("Klasifikasi Kontak AI", `Mengelompokkan ${batch.length} kontak...`);
       const { klasifikasiKontak } = await import("./ai.js");
-      const hasil = await klasifikasiKontak(batch);
+      const hasil = await klasifikasiKontak(batch, db.ambilAturan());
       let diubah = 0;
       for (const h of hasil) if (db.setKodeKontak(h.kunci, h.kode)) diubah++;
       const sisa = db.jumlahBelumDiklasifikasi();
