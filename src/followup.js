@@ -181,15 +181,25 @@ async function eksekusiKirimTerjadwal() {
     if (!kirimList.length) return;
     
     const now = new Date();
-    const nowISO = now.toISOString().slice(0, 16); // "2026-12-04T06:30"
+    // Waktu dinding WIB (waktu disimpan dalam format WIB oleh admin)
+    const nowWib = new Date(now.getTime() + 7 * 3600e3);
+    const nowHM = nowWib.toISOString().slice(11, 16); // "HH:MM"
+    const nowDate = nowWib.toISOString().slice(0, 10); // "YYYY-MM-DD"
+    const nowDay = nowWib.getUTCDay(); // 0=Minggu..6=Sabtu
     
     for (const k of kirimList) {
       if (!k.waktu) continue;
-      const waktuKirim = k.waktu.slice(0, 16);
-      if (waktuKirim !== nowISO) continue;
+      const jamKirim = k.waktu.slice(11, 16); // "HH:MM"
+      if (jamKirim !== nowHM) continue;
       
-      // Cek sudah dikirim hari ini
-      if (k.terakhirKirim?.startsWith(now.toISOString().slice(0, 10))) continue;
+      const ulangan = k.ulangan || "sekali";
+      // Cocokkan ulangan
+      if (ulangan === "mingguan" && nowDay !== (k.hariMinggu ?? 0)) continue;
+      if (ulangan === "sekali" && k.waktu.slice(0, 10) !== nowDate) continue;
+      
+      // Cek sudah dikirim hari ini (untuk berulang) / sudah pernah (sekali)
+      if (k.terakhirKirim?.startsWith(nowDate)) continue;
+      if (ulangan === "sekali" && k.terakhirKirim) continue;
       
       let sent = 0;
       const errors = [];
@@ -209,6 +219,30 @@ async function eksekusiKirimTerjadwal() {
             } catch (e) {
               errors.push(`Grup ${gid}: ${e.message}`);
             }
+          }
+        }
+      } else if (k.target === "orang" && k.contactIds?.length) {
+        // Kirim ke orang-orang tertentu
+        for (const kunci of k.contactIds) {
+          if (sent >= 100) break;
+          try {
+            const [channel, ...rest] = kunci.split(":");
+            const cid = rest.join(":");
+            const c = db.ambil(channel, cid);
+            const nama = c?.nama || cid;
+            let pesan = k.isi.replace(/{nama}/g, nama);
+            if (channel === "whatsapp") {
+              const { kirimWAGratis, sock } = await import("./whatsapp-gratis.js");
+              if (sock) { await sock.sendPresenceUpdate("composing", `${cid}@s.whatsapp.net`); await tidur(2000 + Math.random() * 3000); }
+              await kirimWAGratis(cid, pesan);
+            } else {
+              await kirimTelegram(cid, pesan);
+            }
+            sent++;
+            await tidur(25000 + Math.random() * 30000);
+            if (sent % 15 === 0) await tidur(12 * 60 * 1000);
+          } catch (e) {
+            errors.push(`${kunci}: ${e.message}`);
           }
         }
       } else {
@@ -266,8 +300,8 @@ async function eksekusiKirimTerjadwal() {
         }
       }
       
-      // Update last sent
-      db.kirimTerjadwalSimpan({ ...k, terakhirKirim: now.toISOString(), totalTerkirim: (k.totalTerkirim || 0) + sent });
+      // Update last sent (simpan tanggal WIB agar cocok dengan pengecekan)
+      db.kirimTerjadwalSimpan({ ...k, terakhirKirim: nowWib.toISOString(), totalTerkirim: (k.totalTerkirim || 0) + sent });
       console.log(`[kirim-terjadwal] "${k.judul}" terkirim ke ${sent} target`);
     }
   } catch (e) {

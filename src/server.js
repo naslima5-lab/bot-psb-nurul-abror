@@ -11,6 +11,16 @@ import { notifyDashboard, notifyProgress } from "./telegram.js";
 
 const AKAR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
+// Template pesan peringatan bahaya/kegawatdaruratan (maks 150 karakter untuk yang kustom).
+const TEMPLATE_BAHAYA = [
+  { id: "gempa", nama: "Gempa Bumi", teks: "⚠️ PERINGATAN GEMPA BUMI. Warga pesantren diminta tetap tenang, keluar dari bangunan, berkumpul di lapangan aman. Jauhi kaca & aliran listrik." },
+  { id: "kebakaran", nama: "Kebakaran", teks: "🔥 PERINGATAN KEBAKARAN. Segera evakuasi lewat jalur aman, matikan listrik, hubungi petugas. Jangan panik dan tertib." },
+  { id: "maling", nama: "Maling / Kriminalitas", teks: "🚨 WASPADA. Laporan maling di lingkungan. Kunci kamar, jaga barang berharga, laporkan gerak-gerik mencurigakan ke pos keamanan." },
+  { id: "banjir", nama: "Banjir", teks: "🌊 PERINGATAN BANJIR. Naik ke area lebih tinggi, matikan listrik, jangan menerjang arus. Pantau informasi resmi." },
+  { id: "kesehatan", nama: "Wabah / Penyakit", teks: "🦠 INFO KESEHATAN. Waspada wabah. Jaga kebersihan, cuci tangan, laporkan gejala sakit ke UKS pesantren." },
+  { id: "kustom", nama: "Tulis Sendiri (maks 150 karakter)", teks: "" },
+];
+
 // Kunci sinkronisasi memakai awalan "data/..." dan "sesi-wa/..." supaya tetap
 // sama walau foldernya dipindah (mis. ke /data pada penyimpanan permanen).
 function keJalur(relatif) {
@@ -214,11 +224,22 @@ async function loadKirim() {
   const res = await fetch('/admin/api/kirim');
   const data = await res.json();
   const tbody = document.querySelector('#tabel-kirim tbody');
+  const targetLabel = (k) => {
+    if (k.target === 'grup') return '👥 ' + (k.grupIds?.length || 0) + ' grup';
+    if (k.target === 'orang') return '👤 ' + (k.contactIds?.length || 0) + ' orang';
+    return k.targetKode || k.target || '-';
+  };
+  const ulangLabel = (k) => {
+    const u = k.ulangan || 'sekali';
+    if (u === 'mingguan') return 'Mingguan/' + (['Min','Sen','Sel','Rab','Kam','Jum','Sab'][k.hariMinggu ?? 0]);
+    if (u === 'harian') return 'Harian';
+    return 'Sekali';
+  };
   tbody.innerHTML = data.map(k => \`
     <tr>
       <td>\${k.judul}</td>
-      <td>\${k.target === 'grup' ? ('👥 ' + (k.grupIds?.length || 0) + ' grup') : (k.targetKode || k.target || '-')}</td>
-      <td>\${k.waktu || '-'}</td>
+      <td>\${targetLabel(k)}</td>
+      <td>\${k.waktu || '-'}<br><span style="color:#14b87a;font-size:12px">\${ulangLabel(k)}</span></td>
       <td>\${k.brosur || '-'}</td><td>\${k.aktif ? '✅' : '❌'}</td>
       <td>
         <button onclick="eksekusiKirim('\${k.id}')">Kirim</button>
@@ -346,8 +367,8 @@ function bukaModalTambahKirim() {
     <div class="modal-content">
       <div class="modal-header"><h3>Buat Pengiriman Terjadwal</h3><button class="btn-close" onclick="this.closest('.modal').remove()">×</button></div>
       <form id="form-tambah-kirim">
-        <div class="form-group"><label>Judul</label><input name="judul" required placeholder="Broadcast Buka Puasa"></div>
-        <div class="form-group"><label>Target</label><select name="target" id="kirim-target"><option value="kontak">Kontak (pilih kode)</option><option value="grup">Grup WA (pilih grup)</option></select></div>
+        <div class="form-group"><label>Judul</label><input name="judul" required placeholder="Piket Hari Ini / Bersih-bersih / Keliling"></div>
+        <div class="form-group"><label>Target</label><select name="target" id="kirim-target"><option value="kontak">Kontak (pilih kode)</option><option value="grup">Grup WA (pilih grup)</option><option value="orang">Orang Tertentu (pilih kontak)</option></select></div>
         <div class="form-group" id="kirim-kode-wrap"><label>Kode Target (jika kontak)</label><select name="targetKode">
           <option value="WALI_SANTRI">WALI_SANTRI</option><option value="GURU">GURU</option>
           <option value="CALON_SANTRI">CALON_SANTRI</option><option value="ALUMNI">ALUMNI</option><option value="DONATUR">DONATUR</option>
@@ -360,7 +381,16 @@ function bukaModalTambahKirim() {
           </div>
           <div id="kirim-grup-info" style="margin-top:8px;font-size:12px;color:#bfe3d8"></div>
         </div>
+        <div class="form-group" id="kirim-orang-wrap" style="display:none">
+          <label>Orang Tujuan (centang kontak)</label>
+          <div style="margin-bottom:8px"><button type="button" class="secondary" onclick="muatOrangKeModal()">🔄 Muat Kontak</button></div>
+          <div id="kirim-orang-list" style="max-height:220px;overflow-y:auto;border:1px solid #1f6b5c;border-radius:8px;padding:8px;background:#061a16">
+            <div style="color:#bfe3d8;font-size:13px">Klik "Muat Kontak" untuk mengambil daftar kontak.</div>
+          </div>
+        </div>
         <div class="form-group"><label>Waktu (ISO)</label><input name="waktu" required placeholder="2025-03-15T18:30:00+07:00"></div>
+        <div class="form-group"><label>Ulangan</label><select name="ulangan" id="kirim-ulangan" onchange="gantiUlanganKirim()"><option value="sekali">Sekali (tanggal tertentu)</option><option value="harian">Harian (setiap hari)</option><option value="mingguan">Mingguan (hari tertentu)</option></select></div>
+        <div class="form-group" id="kirim-hari-wrap" style="display:none"><label>Hari (untuk ulangan mingguan)</label><select name="hariMinggu" id="kirim-hari"><option value="1">Senin</option><option value="2">Selasa</option><option value="3">Rabu</option><option value="4">Kamis</option><option value="5">Jumat</option><option value="6">Sabtu</option><option value="0">Minggu</option></select></div>
         <div class="form-group"><label>Isi Pesan</label><textarea name="isi" class="textarea-rows" required placeholder="Assalamu'alaikum {nama},..."></textarea></div>
         <div class="form-group"><label>Brosur Lampiran</label><select name="brosur"><option value="">Tidak ada</option><option value="umum">Brosur Umum</option><option value="biaya">Brosur Biaya</option></select></div>
         <div class="form-group"><label>Keterangan Brosur</label><input name="brosurKeterangan" placeholder="Brosur PSB 2027/2028"></div>
@@ -372,9 +402,14 @@ function bukaModalTambahKirim() {
   const targetSel = modal.querySelector('#kirim-target');
   const kodeWrap = modal.querySelector('#kirim-kode-wrap');
   const grupWrap = modal.querySelector('#kirim-grup-wrap');
+  const orangWrap = modal.querySelector('#kirim-orang-wrap');
   targetSel.addEventListener('change', () => {
-    if (targetSel.value === 'grup') { grupWrap.style.display = 'block'; kodeWrap.style.display = 'none'; muatGrupKeModal(); }
-    else { grupWrap.style.display = 'none'; kodeWrap.style.display = 'block'; }
+    const v = targetSel.value;
+    kodeWrap.style.display = (v === 'kontak') ? 'block' : 'none';
+    grupWrap.style.display = (v === 'grup') ? 'block' : 'none';
+    orangWrap.style.display = (v === 'orang') ? 'block' : 'none';
+    if (v === 'grup') muatGrupKeModal();
+    if (v === 'orang') muatOrangKeModal();
   });
   modal.querySelector('form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -386,11 +421,37 @@ function bukaModalTambahKirim() {
       if (!ids.length) { showStatus('❌', 'Belum Ada Grup Dipilih', 'Centang minimal satu grup tujuan'); return; }
       body.grupIds = ids;
       body.targetKode = '';
+    } else if (body.target === 'orang') {
+      const ids = [...modal.querySelectorAll('#kirim-orang-list input[type=checkbox]:checked')].map(cb => cb.value);
+      if (!ids.length) { showStatus('❌', 'Belum Ada Orang Dipilih', 'Centang minimal satu kontak tujuan'); return; }
+      body.contactIds = ids;
+      body.targetKode = '';
     }
+    if (body.ulangan !== 'mingguan') body.hariMinggu = undefined;
     const res = await fetch('/admin/api/kirim', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-    if (res.ok) { modal.remove(); loadKirim(); showStatus('✅', 'Pengiriman Tersimpan', body.target === 'grup' ? (body.grupIds.length + ' grup terpilih') : ('Target kode ' + body.targetKode)); }
-    else { const err = await res.json(); showStatus('❌', 'Gagal Menyimpan', err.error); }
+    if (res.ok) {
+      modal.remove(); loadKirim();
+      const ket = body.target === 'grup' ? (body.grupIds.length + ' grup') : body.target === 'orang' ? (body.contactIds.length + ' orang') : ('kode ' + body.targetKode);
+      showStatus('✅', 'Pengiriman Tersimpan', ket + ' | Ulangan: ' + (body.ulangan || 'sekali'));
+    } else { const err = await res.json(); showStatus('❌', 'Gagal Menyimpan', err.error); }
   });
+}
+
+function gantiUlanganKirim() {
+  const v = document.getElementById('kirim-ulangan').value;
+  document.getElementById('kirim-hari-wrap').style.display = (v === 'mingguan') ? 'block' : 'none';
+}
+
+async function muatOrangKeModal() {
+  const list = document.getElementById('kirim-orang-list');
+  if (!list) return;
+  list.innerHTML = '<div style="color:#bfe3d8;font-size:13px">⏳ Mengambil kontak...</div>';
+  try {
+    const res = await fetch('/admin/api/kontak');
+    const data = await res.json();
+    const orang = data.filter(c => c.izin !== false && !c.berhenti);
+    list.innerHTML = orang.map(c => \`<label style="display:flex;gap:8px;padding:6px 4px;border-bottom:1px solid #123;cursor:pointer"><input type="checkbox" value="\${c.channel}:\${c.id}"><span style="flex:1">\${c.nama || c.id}</span><span style="color:#14b87a;font-size:12px">\${c.channel === 'whatsapp' ? 'WA' : 'TG'}</span></label>\`).join('') || '<div style="color:#bfe3d8">Tidak ada kontak.</div>';
+  } catch (e) { list.innerHTML = '<div style="color:#f87171">Gagal: ' + e.message + '</div>'; }
 }
 
 async function muatGrupKeModal() {
@@ -413,6 +474,73 @@ async function muatGrupKeModal() {
   } catch (e) {
     list.innerHTML = '<div style="color:#f87171;font-size:13px">Gagal: ' + e.message + '</div>';
   }
+}
+
+// ===== Peringatan Bahaya =====
+function gantiTemplateBahaya() {
+  const id = document.getElementById('bahaya-template').value;
+  const tpl = ${JSON.stringify(TEMPLATE_BAHAYA)}.find(t => t.id === id);
+  const teks = document.getElementById('bahaya-teks');
+  teks.value = tpl ? tpl.teks : '';
+  teks.readOnly = (id !== 'kustom');
+  hitungKarakterBahaya();
+}
+function hitungKarakterBahaya() {
+  const t = document.getElementById('bahaya-teks');
+  document.getElementById('bahaya-hitung').textContent = '(' + t.value.length + '/150)';
+}
+function gantiTargetBahaya() {
+  const v = document.getElementById('bahaya-target').value;
+  document.getElementById('bahaya-kategori-wrap').style.display = (v === 'kategori') ? 'block' : 'none';
+  document.getElementById('bahaya-grup-wrap').style.display = (v === 'grup') ? 'block' : 'none';
+  document.getElementById('bahaya-orang-wrap').style.display = (v === 'orang') ? 'block' : 'none';
+  if (v === 'grup') muatGrupKeBahaya();
+  if (v === 'orang') muatOrangKeBahaya();
+}
+async function muatGrupKeBahaya() {
+  const list = document.getElementById('bahaya-grup-list');
+  if (!list) return;
+  list.innerHTML = '<div style="color:#bfe3d8;font-size:13px">⏳ Mengambil grup...</div>';
+  try {
+    const res = await fetch('/admin/api/grup/refresh', {method:'POST'});
+    const data = await res.json();
+    if (data.error) { list.innerHTML = '<div style="color:#f87171">' + data.error + '</div>'; return; }
+    list.innerHTML = data.groups.map(g => \`<label style="display:flex;gap:8px;padding:5px;border-bottom:1px solid #123;cursor:pointer"><input type="checkbox" value="\${g.id}"><span style="flex:1">\${g.subject}</span><span style="color:#14b87a;font-size:12px">\${g.participants}</span></label>\`).join('') || '<div style="color:#bfe3d8">Tidak ada grup.</div>';
+  } catch (e) { list.innerHTML = '<div style="color:#f87171">Gagal: ' + e.message + '</div>'; }
+}
+async function muatOrangKeBahaya() {
+  const list = document.getElementById('bahaya-orang-list');
+  if (!list) return;
+  list.innerHTML = '<div style="color:#bfe3d8;font-size:13px">⏳ Mengambil kontak...</div>';
+  try {
+    const res = await fetch('/admin/api/kontak');
+    const data = await res.json();
+    const orang = data.filter(c => c.izin !== false && !c.berhenti);
+    list.innerHTML = orang.map(c => \`<label style="display:flex;gap:8px;padding:5px;border-bottom:1px solid #123;cursor:pointer"><input type="checkbox" value="\${c.channel}:\${c.id}"><span style="flex:1">\${c.nama || c.id}</span><span style="color:#14b87a;font-size:12px">\${c.channel === 'whatsapp' ? 'WA' : 'TG'}</span></label>\`).join('') || '<div style="color:#bfe3d8">Tidak ada kontak.</div>';
+  } catch (e) { list.innerHTML = '<div style="color:#f87171">Gagal: ' + e.message + '</div>'; }
+}
+async function kirimBahaya() {
+  const teks = document.getElementById('bahaya-teks').value.trim();
+  if (!teks) { showStatus('❌', 'Pesan Kosong', 'Isi pesan terlebih dahulu'); return; }
+  if (teks.length > 150) { showStatus('❌', 'Terlalu Panjang', 'Maksimal 150 karakter'); return; }
+  const target = document.getElementById('bahaya-target').value;
+  const body = { teks, target };
+  if (target === 'kategori') body.kategori = document.getElementById('bahaya-kategori').value;
+  if (target === 'grup') {
+    body.grupIds = [...document.querySelectorAll('#bahaya-grup-list input:checked')].map(cb => cb.value);
+    if (!body.grupIds.length) { showStatus('❌', 'Belum Ada Grup', 'Centang minimal satu grup'); return; }
+  }
+  if (target === 'orang') {
+    body.contactIds = [...document.querySelectorAll('#bahaya-orang-list input:checked')].map(cb => cb.value);
+    if (!body.contactIds.length) { showStatus('❌', 'Belum Ada Orang', 'Centang minimal satu orang'); return; }
+  }
+  if (!confirm('KIRIM PERINGATAN BAHAYA ini sekarang?')) return;
+  showStatus('⏳', 'Mengirim Peringatan Bahaya...', 'Sedang memproses ke tujuan terpilih');
+  try {
+    const res = await fetch('/admin/api/bahaya/kirim', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    const data = await res.json();
+    showStatus(data.error ? '❌' : (data.errors?.length ? '⚠️' : '✅'), data.error ? 'Gagal' : 'Peringatan Terkirim', data.error || ('Terkirim: ' + data.sent + ' | Gagal: ' + (data.errors?.length || 0)));
+  } catch (e) { showStatus('❌', 'Error', e.message); }
 }
 
 // Action functions
@@ -468,6 +596,7 @@ function pilihGrup(id, subject) { showStatus('✅', 'Grup Dipilih', subject); }
 // Form handlers
 document.addEventListener('DOMContentLoaded', () => {
   loadKontak();
+  if (typeof gantiTemplateBahaya === 'function') gantiTemplateBahaya();
   const formImpor = document.getElementById('form-impor-teks');
   if (formImpor) formImpor.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -652,6 +781,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         <button class="tab" onclick="showTab('kirim')">📤 Kirim Terjadwal</button>
         <button class="tab" onclick="showTab('grup')">👥 Grup WA</button>
         <button class="tab" onclick="showTab('impor')">📥 Impor CSV</button>
+        <button class="tab" onclick="showTab('bahaya')">🚨 Peringatan Bahaya</button>
       </div>
 
       <!-- STATUS BAR -->
@@ -793,6 +923,59 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
           <button type="submit">Impor Jadwal dari Teks</button>
         </form>
         <div id="hasil-impor-jadwal-teks" style="margin-top:16px"></div>
+      </div>
+
+      <!-- TAB PERINGATAN BAHAYA -->
+      <div id="panel-bahaya" class="panel">
+        <div style="margin-bottom:16px;padding:12px;background:#2a0d0d;border:1px solid #b91c1c;border-radius:8px;font-size:13px;color:#fecaca">
+          <strong>🚨 Peringatan Bahaya / Kegawatdaruratan.</strong> Kirim 1 pesan cepat ke grup/orang/kategori tertentu. Pilih template (gempa, maling, dll) atau tulis sendiri maksimal 150 karakter.
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+          <div>
+            <div class="form-group">
+              <label>Template Pesan</label>
+              <select id="bahaya-template" onchange="gantiTemplateBahaya()">
+                ${TEMPLATE_BAHAYA.map(t => `<option value="${t.id}">${t.nama}</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Isi Pesan <span id="bahaya-hitung" style="color:#bfe3d8;font-weight:400">(0/150)</span></label>
+              <textarea id="bahaya-teks" class="textarea-rows" maxlength="150" placeholder="Tulis pesan darurat maks 150 karakter..."></textarea>
+            </div>
+            <div class="form-group">
+              <label>Tujuan</label>
+              <select id="bahaya-target" onchange="gantiTargetBahaya()">
+                <option value="semua">Semua Kontak</option>
+                <option value="kategori">Per Kategori</option>
+                <option value="grup">Grup WA Tertentu</option>
+                <option value="orang">Orang Tertentu</option>
+              </select>
+            </div>
+            <div class="form-group" id="bahaya-kategori-wrap" style="display:none">
+              <label>Kategori</label>
+              <select id="bahaya-kategori">
+                <option value="WALI_SANTRI">WALI_SANTRI</option><option value="GURU">GURU</option>
+                <option value="CALON_SANTRI">CALON_SANTRI</option><option value="ALUMNI">ALUMNI</option><option value="DONATUR">DONATUR</option>
+              </select>
+            </div>
+            <div class="form-group" id="bahaya-grup-wrap" style="display:none">
+              <label>Grup Tujuan (centang)</label>
+              <div style="margin-bottom:6px"><button type="button" class="secondary" onclick="muatGrupKeBahaya()">🔄 Muat Grup</button></div>
+              <div id="bahaya-grup-list" style="max-height:180px;overflow-y:auto;border:1px solid #1f6b5c;border-radius:8px;padding:8px;background:#061a16"></div>
+            </div>
+            <div class="form-group" id="bahaya-orang-wrap" style="display:none">
+              <label>Orang Tujuan (centang)</label>
+              <div style="margin-bottom:6px"><button type="button" class="secondary" onclick="muatOrangKeBahaya()">🔄 Muat Kontak</button></div>
+              <div id="bahaya-orang-list" style="max-height:180px;overflow-y:auto;border:1px solid #1f6b5c;border-radius:8px;padding:8px;background:#061a16"></div>
+            </div>
+            <button type="button" class="danger" style="background:#b91c1c" onclick="kirimBahaya()">🚨 KIRIM SEKARANG</button>
+          </div>
+          <div>
+            <div style="padding:12px;background:#08221d;border:1px solid #1f6b5c;border-radius:8px;font-size:13px;color:#bfe3d8">
+              <strong>Cara kerja:</strong> Pilih template atau tulis sendiri (maks 150 karakter), tentukan tujuan, lalu tebak "Kirim Sekarang". Pesan langsung dikirim ke tujuan terpilih dengan jeda anti-spam. Anda akan menerima notifikasi hasil (sukses/gagal) di Telegram & WA admin.
+            </div>
+          </div>
+        </div>
       </div>
     `));
   });
@@ -989,8 +1172,18 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
           }
         }
       } else {
-        const kodeTarget = item.targetKode || "WALI_SANTRI";
-        const kontakList = db.filterKontak({ kode: kodeTarget, izin: true, berhenti: false });
+        let kontakList;
+        if (item.target === "orang" && item.contactIds?.length) {
+          kontakList = item.contactIds.map(k => {
+            const [channel, ...rest] = k.split(":");
+            const cid = rest.join(":");
+            const c = db.ambil(channel, cid);
+            return c ? { channel, id: cid, nama: c.nama } : { channel, id: cid, nama: cid };
+          });
+        } else {
+          const kodeTarget = item.targetKode || "WALI_SANTRI";
+          kontakList = db.filterKontak({ kode: kodeTarget, izin: true, berhenti: false });
+        }
         for (const c of kontakList) {
           if (sent >= 100) break;
           try {
@@ -1011,7 +1204,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         }
       }
       
-      db.kirimTerjadwalSimpan({ ...item, terakhirKirim: new Date().toISOString(), totalTerkirim: (item.totalTerkirim || 0) + sent });
+      db.kirimTerjadwalSimpan({ ...item, terakhirKirim: new Date(Date.now() + 7 * 3600e3).toISOString(), totalTerkirim: (item.totalTerkirim || 0) + sent });
       
       await notifyDashboard("Eksekusi Pengiriman", errors.length ? "gagal" : "sukses", `${sent} terkirim, ${errors.length} gagal`);
       res.json({ success: true, sent, errors });
@@ -1078,6 +1271,74 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     try {
       res.json({ success: true, message: "Gunakan form impor jadwal di halaman" });
     } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ===== PERINGATAN BAHAYA / KEGAWATDARURATAN =====
+  app.post("/admin/api/bahaya/kirim", requireAdmin, async (req, res) => {
+    try {
+      const { teks, target, kategori, grupIds, contactIds } = req.body;
+      if (!teks || !teks.trim()) return res.status(400).json({ error: "Pesan kosong" });
+      if (teks.length > 150) return res.status(400).json({ error: "Pesan maksimal 150 karakter" });
+
+      await notifyProgress("Peringatan Bahaya", `Menyiapkan "${teks.slice(0, 40)}..." → ${target}`);
+
+      const { kirimWAGratis, sock } = await import("./whatsapp-gratis.js");
+      const { kirimTelegram } = await import("./telegram.js");
+      const tidur = (ms) => new Promise(r => setTimeout(r, ms));
+
+      let daftar = [];
+      if (target === "semua") {
+        daftar = db.semua().filter(c => c.izin !== false && !c.berhenti).map(c => ({ channel: c.channel, id: c.id, nama: c.nama }));
+      } else if (target === "kategori") {
+        daftar = db.filterKontak({ kode: kategori, izin: true, berhenti: false }).map(c => ({ channel: c.channel, id: c.id, nama: c.nama }));
+      } else if (target === "orang") {
+        daftar = (contactIds || []).map(k => {
+          const [channel, ...rest] = k.split(":");
+          const id = rest.join(":");
+          const c = db.ambil(channel, id);
+          return { channel, id, nama: c?.nama || id };
+        });
+      }
+
+      let sent = 0;
+      const errors = [];
+
+      // Kirim ke grup tertentu
+      if (target === "grup" && grupIds?.length) {
+        if (!sock) return res.status(503).json({ error: "WhatsApp belum tersambung" });
+        for (const gid of grupIds) {
+          try {
+            await sock.sendPresenceUpdate("composing", gid);
+            await tidur(2000 + Math.random() * 3000);
+            await sock.sendMessage(gid, { text: teks });
+            sent++;
+            await tidur(25000 + Math.random() * 30000);
+          } catch (e) { errors.push(`Grup ${gid}: ${e.message}`); }
+        }
+      } else {
+        // Kirim ke kontak/orang
+        for (const c of daftar) {
+          if (sent >= 100) break;
+          try {
+            if (c.channel === "whatsapp") {
+              if (sock) { await sock.sendPresenceUpdate("composing", `${c.id}@s.whatsapp.net`); await tidur(2000 + Math.random() * 3000); }
+              await kirimWAGratis(c.id, teks);
+            } else {
+              await kirimTelegram(c.id, teks);
+            }
+            sent++;
+            await tidur(25000 + Math.random() * 30000);
+            if (sent % 15 === 0) await tidur(12 * 60 * 1000);
+          } catch (e) { errors.push(`${c.nama || c.id}: ${e.message}`); }
+        }
+      }
+
+      await notifyDashboard("Peringatan Bahaya", errors.length && !sent ? "gagal" : "sukses", `${sent} terkirim, ${errors.length} gagal → ${target}`);
+      res.json({ success: true, sent, errors });
+    } catch (e) {
+      await notifyDashboard("Peringatan Bahaya", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
