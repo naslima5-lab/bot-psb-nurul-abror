@@ -750,6 +750,17 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
   app.use(express.json({ limit: "30mb" }));
   app.use(express.urlencoded({ extended: true, limit: "30mb" }));
 
+  // Pemicu backup awan langsung (Hugging Face) setelah perubahan data penting,
+  // supaya data tidak hilang bila server restart sebelum backup periodik 15 menit.
+  const cadangSekarang = async () => {
+    try {
+      const { cadangkan } = await import("./simpan-awan.js");
+      await cadangkan({ paksa: true, onLog: (m) => console.log(m) });
+    } catch (e) {
+      console.warn("[awan] backup langsung gagal:", e.message);
+    }
+  };
+
   // Simple cookie parser for admin login
   app.use((req, res, next) => {
     req.cookies = {};
@@ -1400,6 +1411,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       const { csvTeks } = req.body;
       const count = db.imporCsvManual(csvTeks);
       await notifyDashboard("Impor Kontak CSV", "sukses", `${count} kontak diimpor`);
+      await cadangSekarang();
       res.json({ success: true, imported: count });
     } catch (e) {
       await notifyDashboard("Impor Kontak CSV", "gagal", e.message);
@@ -1437,6 +1449,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       const hasil = await ekstrakKontak({ teks, gambarBase64, mime });
       const { baru, dilewati } = db.imporKontakArray(hasil);
       await notifyDashboard("Impor Kontak via AI", "sukses", `${baru} kontak baru, ${dilewati} dilewati (dari ${hasil.length} hasil AI)`);
+      await cadangSekarang();
       res.json({ success: true, baru, dilewati, total: hasil.length, pratinjau: hasil.slice(0, 20) });
     } catch (e) {
       await notifyDashboard("Impor Kontak via AI", "gagal", e.message);
@@ -1483,6 +1496,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       const items = kontak.map((c) => ({ channel: "whatsapp", id: c.phone, nama: c.nama, kode: "", keterangan: "dari Google Contacts" }));
       const { baru, dilewati } = db.imporKontakArray(items);
       await notifyDashboard("Impor Google Contacts", "sukses", `${baru} baru, ${dilewati} dilewati (total ${items.length})`);
+      await cadangSekarang();
       res.json({ success: true, baru, dilewati, total: items.length });
     } catch (e) {
       await notifyDashboard("Impor Google Contacts", "gagal", e.message);
@@ -1514,7 +1528,10 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       for (const h of hasil) if (db.setKodeKontak(h.kunci, h.kode)) diubah++;
       const sisa = db.jumlahBelumDiklasifikasi();
       res.json({ success: true, diproses: diubah, sisa });
-      if (sisa === 0) await notifyDashboard("Klasifikasi Kontak AI", "sukses", "Semua kontak selesai dikelompokkan");
+      if (sisa === 0) {
+        await notifyDashboard("Klasifikasi Kontak AI", "sukses", "Semua kontak selesai dikelompokkan");
+        await cadangSekarang();
+      }
     } catch (e) {
       await notifyDashboard("Klasifikasi Kontak AI", "gagal", e.message);
       res.status(500).json({ error: e.message });
