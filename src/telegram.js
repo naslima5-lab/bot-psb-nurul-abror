@@ -145,7 +145,7 @@ export async function notifyDashboard(aksi, status, detail = "") {
   await notifyAdmin(teks);
   
   // Kirim ke WhatsApp admin (nomor dari env NOTIF_WA_ADMIN atau default)
-  const waAdmin = process.env.NOTIF_WA_ADMIN || "6281961919191";
+  const waAdmin = process.env.NOTIF_WA_ADMIN || "62819619191";
   try {
     const { kirimWAGratis } = await import("./whatsapp-gratis.js");
     await kirimWAGratis(waAdmin, teks.replace(/\*/g, "*"));
@@ -160,7 +160,7 @@ export async function notifyProgress(aksi, pesan) {
   const teks = `⏳ *Dashboard Admin PSB*\n\n*${aksi}*\n${pesan}\nWaktu: ${new Date().toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB`;
   await notifyAdmin(teks);
   
-  const waAdmin = process.env.NOTIF_WA_ADMIN || "6281961919191";
+  const waAdmin = process.env.NOTIF_WA_ADMIN || "62819619191";
   try {
     const { kirimWAGratis } = await import("./whatsapp-gratis.js");
     await kirimWAGratis(waAdmin, teks);
