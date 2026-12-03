@@ -14,7 +14,14 @@ export const AKTIF = Boolean(TOKEN && REPO);
 const API = "https://huggingface.co/api/datasets";
 const RESOLVE = "https://huggingface.co/datasets";
 
-const BERKAS_DATA = ["kontak.json", "jadwal-terkirim.json"];
+const BERKAS_DATA = [
+  "kontak.json",
+  "jadwal-terkirim.json",
+  "jadwal-mengajar.json",
+  "tagihan.json",
+  "kirim-terjadwal.json",
+  "google-token.json",
+];
 const MANIFEST = "awan/daftar.json";
 
 function daftarLokal() {
