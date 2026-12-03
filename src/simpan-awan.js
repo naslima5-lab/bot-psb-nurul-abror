@@ -23,6 +23,7 @@ const BERKAS_DATA = [
   "google-token.json",
   "admin-users.json",
   "admin-log.json",
+  "antrean-kirim.json",
 ];
 const MANIFEST = "awan/daftar.json";
 

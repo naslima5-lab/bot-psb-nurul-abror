@@ -2,6 +2,7 @@ import { startTelegram, stopTelegram } from "./src/telegram.js";
 import { startWhatsApp } from "./src/whatsapp.js";
 import { startWhatsAppGratis, stopWhatsAppGratis, siapKirim, gambarQrTerkini } from "./src/whatsapp-gratis.js";
 import { mulaiFollowup, stopFollowup } from "./src/followup.js";
+import { mulaiAntrean, stopAntrean } from "./src/antrean.js";
 import { mulaiServer } from "./src/server.js";
 import { mulaiStandby } from "./src/standby.js";
 import { modelTerpakai } from "./src/ai.js";
@@ -31,10 +32,12 @@ function nyalakanBot() {
   startWhatsApp();
   startWhatsAppGratis();
   mulaiFollowup();
+  mulaiAntrean();
 }
 
 async function matikanBot() {
   stopFollowup();
+  stopAntrean();
   await stopTelegram();
   await stopWhatsAppGratis();
 }

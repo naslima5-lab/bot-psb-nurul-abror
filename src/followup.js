@@ -179,130 +179,53 @@ async function eksekusiKirimTerjadwal() {
   try {
     const kirimList = db.kirimTerjadwalSemua().filter(k => k.aktif);
     if (!kirimList.length) return;
-    
+
     const now = new Date();
     // Waktu dinding WIB (waktu disimpan dalam format WIB oleh admin)
     const nowWib = new Date(now.getTime() + 7 * 3600e3);
     const nowHM = nowWib.toISOString().slice(11, 16); // "HH:MM"
     const nowDate = nowWib.toISOString().slice(0, 10); // "YYYY-MM-DD"
     const nowDay = nowWib.getUTCDay(); // 0=Minggu..6=Sabtu
-    
+
+    const { tambahAntrean } = await import("./antrean.js");
+
     for (const k of kirimList) {
       if (!k.waktu) continue;
       const jamKirim = k.waktu.slice(11, 16); // "HH:MM"
       if (jamKirim !== nowHM) continue;
-      
+
       const ulangan = k.ulangan || "sekali";
-      // Cocokkan ulangan
       if (ulangan === "mingguan" && nowDay !== (k.hariMinggu ?? 0)) continue;
       if (ulangan === "sekali" && k.waktu.slice(0, 10) !== nowDate) continue;
-      
-      // Cek sudah dikirim hari ini (untuk berulang) / sudah pernah (sekali)
       if (k.terakhirKirim?.startsWith(nowDate)) continue;
       if (ulangan === "sekali" && k.terakhirKirim) continue;
-      
-      let sent = 0;
-      const errors = [];
-      
+
+      // Semua target dimasukkan ke ANTRIAN (tanpa batas 100), diproses bertahap
+      // oleh modul antrean dengan jeda 30 dtk & istirahat 15 menit tiap 15 pesan.
+      const items = [];
       if (k.target === "grup" && k.grupIds?.length) {
-        const { sock } = await import("./whatsapp-gratis.js");
-        if (sock) {
-          for (const gid of k.grupIds) {
-            try {
-              // Simulasi mengetik (composing)
-              await sock.sendPresenceUpdate("composing", gid);
-              await tidur(2000 + Math.random() * 3000);
-              
-              await sock.sendMessage(gid, { text: k.isi });
-              sent++;
-              await tidur(25000 + Math.random() * 30000);
-            } catch (e) {
-              errors.push(`Grup ${gid}: ${e.message}`);
-            }
-          }
-        }
+        for (const gid of k.grupIds) items.push({ channel: "grup", id: gid, nama: gid, pesan: k.isi });
       } else if (k.target === "orang" && k.contactIds?.length) {
-        // Kirim ke orang-orang tertentu
         for (const kunci of k.contactIds) {
-          if (sent >= 100) break;
-          try {
-            const [channel, ...rest] = kunci.split(":");
-            const cid = rest.join(":");
-            const c = db.ambil(channel, cid);
-            const nama = c?.nama || cid;
-            let pesan = k.isi.replace(/{nama}/g, nama);
-            if (channel === "whatsapp") {
-              const { kirimWAGratis, sock } = await import("./whatsapp-gratis.js");
-              if (sock) { await sock.sendPresenceUpdate("composing", `${cid}@s.whatsapp.net`); await tidur(2000 + Math.random() * 3000); }
-              await kirimWAGratis(cid, pesan);
-            } else {
-              await kirimTelegram(cid, pesan);
-            }
-            sent++;
-            await tidur(25000 + Math.random() * 30000);
-            if (sent % 15 === 0) await tidur(12 * 60 * 1000);
-          } catch (e) {
-            errors.push(`${kunci}: ${e.message}`);
-          }
+          const [channel, ...rest] = kunci.split(":");
+          const cid = rest.join(":");
+          const nama = db.ambil(channel, cid)?.nama || cid;
+          items.push({ channel, id: cid, nama, pesan: k.isi.replace(/{nama}/g, nama) });
         }
       } else {
         const kodeTarget = k.targetKode || "WALI_SANTRI";
-        const kontakList = db.filterKontak({ kode: kodeTarget, izin: true, berhenti: false });
-        
-        // Lampiran brosur jika ada
-        let brosurPath = null;
-        if (k.brosur === "umum") brosurPath = join(process.cwd(), "brosur-umum.jpg");
-        else if (k.brosur === "biaya") brosurPath = join(process.cwd(), "brosur-biaya.jpg");
-        
-        for (const c of kontakList) {
-          if (sent >= 100) break;
-          try {
-            let pesan = k.isi.replace(/{nama}/g, c.nama || "Bapak/Ibu");
-            
-            // Variasi salam pembuka/penutup otomatis
-            const salamBuka = ["Assalamu'alaikum", "Assalamu'alaikum warahmatullahi wabarakatuh", "Selamat pagi", "Selamat siang"][Math.floor(Math.random() * 4)];
-            const salamTutup = ["Wassalamu'alaikum", "Terima kasih", "Jazakumullah khairan", "Semoga bermanfaat"][Math.floor(Math.random() * 4)];
-            
-            pesan = `${salamBuka} ${c.nama || "Bapak/Ibu"},\n\n${pesan}\n\n${salamTutup}`;
-            
-            if (c.channel === "whatsapp") {
-              const { kirimWAGratis, sock } = await import("./whatsapp-gratis.js");
-              
-              // Simulasi mengetik
-              if (sock) {
-                await sock.sendPresenceUpdate("composing", `${c.id}@s.whatsapp.net`);
-                await tidur(2000 + Math.random() * 3000);
-              }
-              
-              if (brosurPath && fs.existsSync(brosurPath)) {
-                await kirimWAGratis(c.id, pesan);
-                await tidur(1000);
-                await sock?.sendMessage(`${c.id}@s.whatsapp.net`, {
-                  image: fs.readFileSync(brosurPath),
-                  caption: k.brosurKeterangan || "Brosur PSB Nurul Abror"
-                });
-              } else {
-                await kirimWAGratis(c.id, pesan);
-              }
-            } else {
-              await kirimTelegram(c.id, pesan);
-              if (brosurPath && fs.existsSync(brosurPath)) {
-                await tidur(1000);
-              }
-            }
-            
-            sent++;
-            await tidur(25000 + Math.random() * 30000);
-            if (sent % 15 === 0) await tidur(12 * 60 * 1000);
-          } catch (e) {
-            errors.push(`${c.nama}: ${e.message}`);
-          }
+        for (const c of db.filterKontak({ kode: kodeTarget, izin: true, berhenti: false })) {
+          let pesan = k.isi.replace(/{nama}/g, c.nama || "Bapak/Ibu");
+          const salamBuka = ["Assalamu'alaikum", "Assalamu'alaikum warahmatullahi wabarakatuh", "Selamat pagi", "Selamat siang"][Math.floor(Math.random() * 4)];
+          const salamTutup = ["Wassalamu'alaikum", "Terima kasih", "Jazakumullah khairan", "Semoga bermanfaat"][Math.floor(Math.random() * 4)];
+          pesan = `${salamBuka} ${c.nama || "Bapak/Ibu"},\n\n${pesan}\n\n${salamTutup}`;
+          items.push({ channel: c.channel, id: c.id, nama: c.nama, pesan });
         }
       }
-      
-      // Update last sent (simpan tanggal WIB agar cocok dengan pengecekan)
-      db.kirimTerjadwalSimpan({ ...k, terakhirKirim: nowWib.toISOString(), totalTerkirim: (k.totalTerkirim || 0) + sent });
-      console.log(`[kirim-terjadwal] "${k.judul}" terkirim ke ${sent} target`);
+
+      const ditambah = tambahAntrean(items);
+      db.kirimTerjadwalSimpan({ ...k, terakhirKirim: nowWib.toISOString() });
+      console.log(`[kirim-terjadwal] "${k.judul}" → ${ditambah} pesan masuk antrian`);
     }
   } catch (e) {
     console.error("[kirim-terjadwal] Error:", e.message);

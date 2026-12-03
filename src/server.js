@@ -278,6 +278,16 @@ async function loadKirim() {
         <button class="danger" onclick="hapusKirim('\${k.id}')">Hapus</button>
       </td>
     </tr>\`).join('');
+  muatStatusAntrean();
+}
+
+async function muatStatusAntrean() {
+  try {
+    const r = await fetch('/admin/api/antrean/status');
+    const d = await r.json();
+    const el = document.getElementById('antrian-info');
+    if (el) el.textContent = d.pending + ' menunggu • ' + d.selesai + ' selesai • ' + d.gagal + ' gagal (total ' + d.total + ')';
+  } catch {}
 }
 
 async function loadGrup() {
@@ -636,21 +646,24 @@ async function kirimBahaya() {
     if (!body.contactIds.length) { showStatus('❌', 'Belum Ada Orang', 'Centang minimal satu orang'); return; }
   }
   if (!confirm('KIRIM PERINGATAN BAHAYA ini sekarang?')) return;
-  showStatus('⏳', 'Mengirim Peringatan Bahaya...', 'Sedang memproses ke tujuan terpilih');
+  showStatus('⏳', 'Menambah ke Antrian...', 'Peringatan akan dikirim otomatis bertahap (jeda 30 dtk)');
   try {
     const res = await fetch('/admin/api/bahaya/kirim', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
     const data = await res.json();
-    showStatus(data.error ? '❌' : (data.errors?.length ? '⚠️' : '✅'), data.error ? 'Gagal' : 'Peringatan Terkirim', data.error || ('Terkirim: ' + data.sent + ' | Gagal: ' + (data.errors?.length || 0)));
+    if (data.error) { showStatus('❌','Gagal', data.error); return; }
+    showStatus('✅', 'Peringatan Masuk Antrian', data.queued + ' pesan dijadwalkan, diproses otomatis');
   } catch (e) { showStatus('❌', 'Error', e.message); }
 }
 
 // Action functions
 async function kirimTagihan(id) {
   if (!confirm('Kirim tagihan ini sekarang?')) return;
-  showStatus('⏳', 'Mengirim Tagihan...', 'Sedang memproses pengiriman ke kontak target');
+  showStatus('⏳', 'Menambah ke Antrian...', 'Pesan akan dikirim otomatis bertahap (jeda 30 dtk)');
   const res = await fetch('/admin/api/tagihan/kirim', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
   const data = await res.json();
-  showStatus(data.errors.length ? '❌' : '✅', 'Kirim Tagihan ' + (data.errors.length ? 'Gagal' : 'Sukses'), 'Terkirim: ' + data.sent + ' | Error: ' + data.errors.length);
+  if (data.error) { showStatus('❌','Gagal', data.error); return; }
+  showStatus('✅', 'Masuk Antrian', data.queued + ' pesan dijadwalkan, diproses otomatis');
+  loadTagihan();
 }
 
 async function hapusTagihan(id) {
@@ -676,10 +689,12 @@ async function hapusKirim(id) {
 
 async function eksekusiKirim(id) {
   if (!confirm('Eksekusi pengiriman ini sekarang?')) return;
-  showStatus('⏳', 'Mengeksekusi Pengiriman...', 'Sedang memproses broadcast ke target');
+  showStatus('⏳', 'Menambah ke Antrian...', 'Pesan akan dikirim otomatis bertahap (jeda 30 dtk)');
   const res = await fetch('/admin/api/kirim/eksekusi', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
   const data = await res.json();
-  showStatus(data.errors.length ? '❌' : '✅', 'Eksekusi ' + (data.errors.length ? 'Gagal' : 'Sukses'), 'Terkirim: ' + data.sent + ' | Error: ' + data.errors.length);
+  if (data.error) { showStatus('❌','Gagal', data.error); return; }
+  showStatus('✅', 'Masuk Antrian', data.queued + ' pesan dijadwalkan, diproses otomatis');
+  loadKirim();
 }
 
 async function hapusKontak(channel, id) {
@@ -1105,6 +1120,10 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
           <h3 style="margin:0">Pengiriman Terjadwal</h3>
           <button onclick="bukaModalTambahKirim()">+ Buat Pengiriman</button>
         </div>
+        <div style="background:#08221d;border:1px solid #1f6b5c;border-radius:8px;padding:12px;margin-bottom:16px;font-size:13px;color:#bfe3d8">
+          📬 <strong>Antrian:</strong> <span id="antrian-info">memuat...</span>
+          <div style="margin-top:4px;font-size:12px;color:#7f8c8d">Antrian berjalan otomatis: jeda 30 detik/pesan, istirahat 15 menit tiap 15 pesan, tanpa batas 100 — semua tujuan tetap terkirim.</div>
+        </div>
         <div style="overflow-x:auto">
           <table id="tabel-kirim">
             <thead><tr><th>Judul</th><th>Target</th><th>Waktu</th><th>Brosur</th><th>Status</th><th>Aksi</th></tr></thead>
@@ -1349,39 +1368,18 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       const { id, targetKode, customMessage } = req.body;
       const tagihan = db.tagihanAmbil(id);
       if (!tagihan) return res.status(404).json({ error: "Tagihan tidak ditemukan" });
-      
-      await notifyProgress("Kirim Tagihan", `Memulai pengiriman "${tagihan.judul}"...`);
-      
+
+      const { tambahAntrean, statusAntrean } = await import("./antrean.js");
       const targets = db.filterKontak({ kode: targetKode || "WALI_SANTRI", izin: true, berhenti: false });
-      let sent = 0;
-      const errors = [];
-      
-      for (const c of targets) {
-        try {
-          let pesan = tagihan.isi;
-          if (customMessage) pesan = customMessage;
-          pesan = pesan.replace(/{nama}/g, c.nama || "Bapak/Ibu");
-          pesan = pesan.replace(/{keterangan}/g, c.keterangan || tagihan.keteranganDefault || "");
-          
-          if (c.channel === "whatsapp") {
-            const { kirimWAGratis } = await import("./whatsapp-gratis.js");
-            await kirimWAGratis(c.id, pesan);
-          } else {
-            const { kirimTelegram } = await import("./telegram.js");
-            await kirimTelegram(c.id, pesan);
-          }
-          sent++;
-          if (sent % 10 === 0) await notifyProgress("Kirim Tagihan", `Progress: ${sent}/${targets.length} terkirim`);
-          await new Promise(r => setTimeout(r, 25000 + Math.random() * 30000));
-          if (sent % 15 === 0) await new Promise(r => setTimeout(r, 12 * 60 * 1000));
-          if (sent >= 100) break;
-        } catch (e) {
-          errors.push(`${c.nama}: ${e.message}`);
-        }
-      }
-      
-      await notifyDashboard("Kirim Tagihan", errors.length ? "gagal" : "sukses", `${sent} terkirim, ${errors.length} gagal dari ${targets.length} target`);
-      res.json({ success: true, sent, errors });
+      const items = targets.map((c) => {
+        let pesan = customMessage || tagihan.isi;
+        pesan = pesan.replace(/{nama}/g, c.nama || "Bapak/Ibu");
+        pesan = pesan.replace(/{keterangan}/g, c.keterangan || tagihan.keteranganDefault || "");
+        return { channel: c.channel, id: c.id, nama: c.nama, pesan };
+      });
+      const ditambah = tambahAntrean(items);
+      await notifyDashboard("Kirim Tagihan", "sukses", `${ditambah} pesan "${tagihan.judul}" masuk antrian`);
+      res.json({ success: true, queued: ditambah, antrean: statusAntrean() });
     } catch (e) {
       await notifyDashboard("Kirim Tagihan", "gagal", e.message);
       res.status(500).json({ error: e.message });
@@ -1445,62 +1443,30 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       const { id } = req.body;
       const item = db.kirimTerjadwalAmbil(id);
       if (!item) return res.status(404).json({ error: "Pengiriman tidak ditemukan" });
-      
-      await notifyProgress("Eksekusi Pengiriman", `Memulai "${item.judul}"...`);
-      
-      let sent = 0;
-      const errors = [];
-      
-      if (item.target === "grup" && item.grupIds) {
-        const { sock } = await import("./whatsapp-gratis.js");
-        if (sock) {
-          for (const gid of item.grupIds) {
-            try {
-              await sock.sendMessage(gid, { text: item.isi });
-              sent++;
-              await new Promise(r => setTimeout(r, 25000 + Math.random() * 30000));
-            } catch (e) {
-              errors.push(`Grup ${gid}: ${e.message}`);
-            }
-          }
+
+      const { tambahAntrean, statusAntrean } = await import("./antrean.js");
+      const items = [];
+      if (item.target === "grup" && item.grupIds?.length) {
+        for (const gid of item.grupIds) items.push({ channel: "grup", id: gid, nama: gid, pesan: item.isi });
+      } else if (item.target === "orang" && item.contactIds?.length) {
+        for (const k of item.contactIds) {
+          const [channel, ...rest] = k.split(":"); const cid = rest.join(":");
+          const c = db.ambil(channel, cid);
+          const pesan = item.isi.replace(/{nama}/g, c?.nama || "Bapak/Ibu");
+          items.push({ channel, id: cid, nama: c?.nama || cid, pesan });
         }
       } else {
-        let kontakList;
-        if (item.target === "orang" && item.contactIds?.length) {
-          kontakList = item.contactIds.map(k => {
-            const [channel, ...rest] = k.split(":");
-            const cid = rest.join(":");
-            const c = db.ambil(channel, cid);
-            return c ? { channel, id: cid, nama: c.nama } : { channel, id: cid, nama: cid };
-          });
-        } else {
-          const kodeTarget = item.targetKode || "WALI_SANTRI";
-          kontakList = db.filterKontak({ kode: kodeTarget, izin: true, berhenti: false });
-        }
-        for (const c of kontakList) {
-          if (sent >= 100) break;
-          try {
-            let pesan = item.isi.replace(/{nama}/g, c.nama || "Bapak/Ibu");
-            if (c.channel === "whatsapp") {
-              const { kirimWAGratis } = await import("./whatsapp-gratis.js");
-              await kirimWAGratis(c.id, pesan);
-            } else {
-              const { kirimTelegram } = await import("./telegram.js");
-              await kirimTelegram(c.id, pesan);
-            }
-            sent++;
-            await new Promise(r => setTimeout(r, 25000 + Math.random() * 30000));
-            if (sent % 15 === 0) await new Promise(r => setTimeout(r, 12 * 60 * 1000));
-          } catch (e) {
-            errors.push(`${c.nama}: ${e.message}`);
-          }
+        const kodeTarget = item.targetKode || "WALI_SANTRI";
+        for (const c of db.filterKontak({ kode: kodeTarget, izin: true, berhenti: false })) {
+          const pesan = item.isi.replace(/{nama}/g, c.nama || "Bapak/Ibu");
+          items.push({ channel: c.channel, id: c.id, nama: c.nama, pesan });
         }
       }
-      
-      db.kirimTerjadwalSimpan({ ...item, terakhirKirim: new Date(Date.now() + 7 * 3600e3).toISOString(), totalTerkirim: (item.totalTerkirim || 0) + sent });
-      
-      await notifyDashboard("Eksekusi Pengiriman", errors.length ? "gagal" : "sukses", `${sent} terkirim, ${errors.length} gagal`);
-      res.json({ success: true, sent, errors });
+      const ditambah = tambahAntrean(items);
+      if (!ditambah) return res.status(400).json({ error: "Tidak ada tujuan valid" });
+      db.kirimTerjadwalSimpan({ ...item, terakhirKirim: new Date(Date.now() + 7 * 3600e3).toISOString() });
+      await notifyDashboard("Eksekusi Pengiriman", "sukses", `${ditambah} pesan "${item.judul}" masuk antrian`);
+      res.json({ success: true, queued: ditambah, antrean: statusAntrean() });
     } catch (e) {
       await notifyDashboard("Eksekusi Pengiriman", "gagal", e.message);
       res.status(500).json({ error: e.message });
@@ -1646,6 +1612,12 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     res.json({ sisa: db.jumlahBelumDiklasifikasi() });
   });
 
+  // Status antrian pengiriman
+  app.get("/admin/api/antrean/status", requireAdmin, async (req, res) => {
+    const { statusAntrean } = await import("./antrean.js");
+    res.json(statusAntrean());
+  });
+
   app.post("/admin/api/kontak/klasifikasi-ai", requireAdmin, async (req, res) => {
     try {
       const limit = Math.min(Number(req.body?.limit) || 40, 80);
@@ -1675,61 +1647,24 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       if (!teks || !teks.trim()) return res.status(400).json({ error: "Pesan kosong" });
       if (teks.length > 150) return res.status(400).json({ error: "Pesan maksimal 150 karakter" });
 
-      await notifyProgress("Peringatan Bahaya", `Menyiapkan "${teks.slice(0, 40)}..." → ${target}`);
-
-      const { kirimWAGratis, sock } = await import("./whatsapp-gratis.js");
-      const { kirimTelegram } = await import("./telegram.js");
-      const tidur = (ms) => new Promise(r => setTimeout(r, ms));
-
-      let daftar = [];
-      if (target === "semua") {
-        daftar = db.semua().filter(c => c.izin !== false && !c.berhenti).map(c => ({ channel: c.channel, id: c.id, nama: c.nama }));
-      } else if (target === "kategori") {
-        daftar = db.filterKontak({ kode: kategori, izin: true, berhenti: false }).map(c => ({ channel: c.channel, id: c.id, nama: c.nama }));
-      } else if (target === "orang") {
-        daftar = (contactIds || []).map(k => {
-          const [channel, ...rest] = k.split(":");
-          const id = rest.join(":");
-          const c = db.ambil(channel, id);
-          return { channel, id, nama: c?.nama || id };
-        });
-      }
-
-      let sent = 0;
-      const errors = [];
-
-      // Kirim ke grup tertentu
+      const { tambahAntrean, statusAntrean } = await import("./antrean.js");
+      const items = [];
       if (target === "grup" && grupIds?.length) {
-        if (!sock) return res.status(503).json({ error: "WhatsApp belum tersambung" });
-        for (const gid of grupIds) {
-          try {
-            await sock.sendPresenceUpdate("composing", gid);
-            await tidur(2000 + Math.random() * 3000);
-            await sock.sendMessage(gid, { text: teks });
-            sent++;
-            await tidur(25000 + Math.random() * 30000);
-          } catch (e) { errors.push(`Grup ${gid}: ${e.message}`); }
-        }
-      } else {
-        // Kirim ke kontak/orang
-        for (const c of daftar) {
-          if (sent >= 100) break;
-          try {
-            if (c.channel === "whatsapp") {
-              if (sock) { await sock.sendPresenceUpdate("composing", `${c.id}@s.whatsapp.net`); await tidur(2000 + Math.random() * 3000); }
-              await kirimWAGratis(c.id, teks);
-            } else {
-              await kirimTelegram(c.id, teks);
-            }
-            sent++;
-            await tidur(25000 + Math.random() * 30000);
-            if (sent % 15 === 0) await tidur(12 * 60 * 1000);
-          } catch (e) { errors.push(`${c.nama || c.id}: ${e.message}`); }
+        for (const gid of grupIds) items.push({ channel: "grup", id: gid, nama: gid, pesan: teks });
+      } else if (target === "semua") {
+        for (const c of db.semua().filter(c => c.izin !== false && !c.berhenti)) items.push({ channel: c.channel, id: c.id, nama: c.nama, pesan: teks });
+      } else if (target === "kategori") {
+        for (const c of db.filterKontak({ kode: kategori, izin: true, berhenti: false })) items.push({ channel: c.channel, id: c.id, nama: c.nama, pesan: teks });
+      } else if (target === "orang") {
+        for (const k of (contactIds || [])) {
+          const [channel, ...rest] = k.split(":"); const id = rest.join(":");
+          items.push({ channel, id, nama: db.ambil(channel, id)?.nama || id, pesan: teks });
         }
       }
-
-      await notifyDashboard("Peringatan Bahaya", errors.length && !sent ? "gagal" : "sukses", `${sent} terkirim, ${errors.length} gagal → ${target}`);
-      res.json({ success: true, sent, errors });
+      const ditambah = tambahAntrean(items);
+      if (!ditambah) return res.status(400).json({ error: "Tidak ada tujuan valid" });
+      await notifyDashboard("Peringatan Bahaya", "sukses", `${ditambah} pesan masuk antrian → ${target}`);
+      res.json({ success: true, queued: ditambah, antrean: statusAntrean() });
     } catch (e) {
       await notifyDashboard("Peringatan Bahaya", "gagal", e.message);
       res.status(500).json({ error: e.message });
