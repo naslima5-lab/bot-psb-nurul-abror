@@ -21,6 +21,8 @@ const BERKAS_DATA = [
   "tagihan.json",
   "kirim-terjadwal.json",
   "google-token.json",
+  "admin-users.json",
+  "admin-log.json",
 ];
 const MANIFEST = "awan/daftar.json";
 

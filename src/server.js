@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { DIR_DATA, DIR_SESI } from "./lokasi.js";
 import * as db from "./db.js";
 import { notifyDashboard, notifyProgress } from "./telegram.js";
+import * as auth from "./admin-auth.js";
 
 const AKAR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -722,26 +723,35 @@ document.addEventListener('DOMContentLoaded', () => {
 <body>
 <div class="container">
   <header>
-    <h1>${judul}</h1>
-    <a href="/" style="color:#14b87a;text-decoration:none;font-size:14px">← Kembali ke QR</a>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <h1 style="margin:0">${judul}</h1>
+      <nav style="display:flex;gap:12px;font-size:14px;flex-wrap:wrap">
+        <a href="/admin" style="color:#14b87a;text-decoration:none">Dashboard</a>
+        <a href="/admin/profil" style="color:#14b87a;text-decoration:none">Profil</a>
+        <a href="/admin/log" style="color:#14b87a;text-decoration:none">Log</a>
+        <a href="/admin/panduan" style="color:#14b87a;text-decoration:none">Panduan</a>
+        <a href="/admin/logout" style="color:#f87171;text-decoration:none">Keluar</a>
+      </nav>
+    </div>
   </header>
   ${isi}
 </div>
 </body></html>`;
 
 function cekAdminLogin(req) {
-  const pass = req.cookies?.admin_pass || req.headers["x-admin-pass"] || "";
-  const envPass = process.env.ADMIN_PANEL_PASS || "NurulAbror2026!#";
-  return pass === envPass;
+  const token = req.cookies?.admin_session || "";
+  return auth.userDariSesi(token);
 }
 
 function requireAdmin(req, res, next) {
-  if (!cekAdminLogin(req)) {
+  const username = cekAdminLogin(req);
+  if (!username) {
     if (req.path.startsWith("/admin/api")) {
       return res.status(401).json({ error: "Unauthorized" });
     }
     return res.redirect("/admin/login");
   }
+  req.adminUser = username;
   next();
 }
 
@@ -840,37 +850,157 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
   // Login page
   app.get("/admin/login", (req, res) => {
     if (cekAdminLogin(req)) return res.redirect("/admin");
-    const error = req.query.error ? "Password salah. Minimal 16 karakter." : "";
+    const error = req.query.error ? "Username atau password salah." : "";
     res.type("html").send(halamanAdmin("Login Admin PSB", `
       <div class="login-form">
         <h2>🔐 Panel Admin PSB</h2>
         ${error ? `<div class="alert alert-error">${error}</div>` : ""}
         <form method="POST" action="/admin/login">
           <div class="form-group">
-            <label>Password Admin</label>
-            <input type="password" name="password" placeholder="Masukkan ADMIN_PANEL_PASS" required autocomplete="current-password">
+            <label>Username</label>
+            <input type="text" name="username" placeholder="abror / bima / sela" required autocomplete="username">
+          </div>
+          <div class="form-group">
+            <label>Password</label>
+            <input type="password" name="password" placeholder="Password admin" required autocomplete="current-password">
           </div>
           <button type="submit" style="width:100%">Masuk</button>
         </form>
         <p style="margin-top:16px;font-size:12px;color:#7f8c8d;text-align:center">
-          Default: <code>NurulAbror2026!#</code> (set env ADMIN_PANEL_PASS untuk mengubah)
+          Akun: <code>abror</code>, <code>bima</code>, <code>sela</code><br>
+          Password awal: <code>${process.env.ADMIN_PANEL_PASS || "NurulAbror2026!#"}</code>
         </p>
       </div>
     `));
   });
 
   app.post("/admin/login", (req, res) => {
-    const envPass = process.env.ADMIN_PANEL_PASS || "NurulAbror2026!#";
-    if (req.body.password === envPass) {
-      res.cookie("admin_pass", envPass, { httpOnly: true, sameSite: "lax", maxAge: 7 * 24 * 3600000 });
+    const { username = "", password = "" } = req.body || {};
+    const u = auth.verifikasiLogin(username.trim(), password);
+    if (u) {
+      const token = auth.buatSesi(u.username);
+      auth.tambahLog(u.username, "login", req.ip || req.get("x-forwarded-for") || "");
+      res.cookie("admin_session", token, { httpOnly: true, sameSite: "lax", maxAge: 7 * 24 * 3600000 });
       return res.redirect("/admin");
     }
+    auth.tambahLog(username.trim() || "(kosong)", "login-gagal", req.ip || "");
     res.redirect("/admin/login?error=1");
   });
 
   app.get("/admin/logout", (req, res) => {
-    res.clearCookie("admin_pass");
+    const username = cekAdminLogin(req);
+    const token = req.cookies?.admin_session || "";
+    if (username) auth.tambahLog(username, "logout", req.ip || "");
+    auth.hapusSesi(token);
+    res.clearCookie("admin_session");
     res.redirect("/admin/login");
+  });
+
+  // Halaman profil admin (ganti password)
+  app.get("/admin/profil", requireAdmin, (req, res) => {
+    const users = auth.daftarUser();
+    const saya = users.find((u) => u.username === req.adminUser);
+    res.type("html").send(halamanAdmin("Profil Admin", `
+      <h2 style="margin:0 0 16px">👤 Profil Admin</h2>
+      <div style="background:#08221d;border:1px solid #1f6b5c;border-radius:8px;padding:16px;margin-bottom:20px">
+        <p style="margin:0 0 6px">Username: <strong>${saya?.username || req.adminUser}</strong></p>
+        <p style="margin:0">Nama: <strong>${saya?.name || "-"}</strong></p>
+      </div>
+      <h3 style="margin:0 0 12px">Ganti Password</h3>
+      <form id="form-ganti-password" style="max-width:420px">
+        <div class="form-group"><label>Password Lama</label><input type="password" name="lama" required autocomplete="current-password"></div>
+        <div class="form-group"><label>Password Baru (min 8 karakter)</label><input type="password" name="baru" required autocomplete="new-password"></div>
+        <div class="form-group"><label>Ulangi Password Baru</label><input type="password" name="ulang" required autocomplete="new-password"></div>
+        <button type="submit">Simpan Password</button>
+      </form>
+      <div id="profil-hasil" style="margin-top:12px"></div>
+      <script>
+        document.getElementById('form-ganti-password').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const el = document.getElementById('profil-hasil');
+          if (fd.get('baru') !== fd.get('ulang')) { el.innerHTML = '<div style="color:#f87171">Konfirmasi password tidak cocok</div>'; return; }
+          if (fd.get('baru').length < 8) { el.innerHTML = '<div style="color:#f87171">Password baru minimal 8 karakter</div>'; return; }
+          const res = await fetch('/admin/api/profil/password', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({lama:fd.get('lama'), baru:fd.get('baru')})});
+          const d = await res.json();
+          el.innerHTML = d.error ? ('<div style="color:#f87171">' + d.error + '</div>') : '<div style="color:#14b87a">✅ Password berhasil diubah</div>';
+          if (!d.error) e.target.reset();
+        });
+      </script>
+    `));
+  });
+
+  app.post("/admin/api/profil/password", requireAdmin, (req, res) => {
+    const { lama = "", baru = "" } = req.body || {};
+    if (!auth.verifikasiPassword(req.adminUser, lama)) return res.status(400).json({ error: "Password lama salah" });
+    if (baru.length < 8) return res.status(400).json({ error: "Password baru minimal 8 karakter" });
+    auth.gantiPassword(req.adminUser, baru);
+    auth.tambahLog(req.adminUser, "ganti-password", req.ip || "");
+    res.json({ success: true });
+  });
+
+  // Halaman log aktivitas admin
+  app.get("/admin/log", requireAdmin, (req, res) => {
+    const logs = auth.daftarLog(100);
+    const baris = logs.map((l) => `<tr><td>${new Date(l.waktu).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}</td><td>${l.username}</td><td>${l.aksi}</td><td>${l.ip || "-"}</td></tr>`).join("");
+    res.type("html").send(halamanAdmin("Log Aktivitas Admin", `
+      <h2 style="margin:0 0 16px">📋 Log Aktivitas Admin (100 terakhir)</h2>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Waktu (WIB)</th><th>Username</th><th>Aksi</th><th>IP</th></tr></thead>
+          <tbody>${baris || '<tr><td colspan="4">Belum ada aktivitas</td></tr>'}</tbody>
+        </table>
+      </div>
+    `));
+  });
+
+  // Halaman Ketentuan & Cara Kerja Pengiriman (anti-ban WhatsApp)
+  app.get("/admin/panduan", requireAdmin, (req, res) => {
+    res.type("html").send(halamanAdmin("Ketentuan & Cara Kerja", `
+      <h2 style="margin:0 0 16px">📖 Ketentuan & Cara Kerja Pengiriman Pesan</h2>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+        <div style="background:#08221d;border:1px solid #1f6b5c;border-radius:8px;padding:16px">
+          <h3 style="margin:0 0 10px;color:#14b87a">✅ Yang Dilakukan Bot (Anti-Ban)</h3>
+          <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.8;color:#d1e7dd">
+            <li>Jeda acak <strong>25–55 detik</strong> antar pesan (meniru manusia).</li>
+            <li>Istirahat <strong>12 menit</strong> setiap 15 pesan.</li>
+            <li>Batas maksimal <strong>100 pesan/hari</strong>.</li>
+            <li>Simulasi mengetik (<em>composing</em>) sebelum kirim.</li>
+            <li>Hanya kirim ke kontak yang <strong>izin=true</strong> & tidak berhenti.</li>
+            <li>Pesan personal (menyapa nama) agar tidak terdeteksi spam.</li>
+          </ul>
+        </div>
+        <div style="background:#2a0d0d;border:1px solid #b91c1c;border-radius:8px;padding:16px">
+          <h3 style="margin:0 0 10px;color:#f87171">⛔ Dilarang (Penyebab Ban)</h3>
+          <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.8;color:#fecaca">
+            <li>Kirim pesan sama ke banyak orang dalam waktu singkat.</li>
+            <li>Kirim ke nomor yang tidak pernah mendaftar / asal tebak.</li>
+            <li>Pakai nomor baru (baru daftar) untuk broadcast massal.</li>
+            <li>Mengandung link/tautan mencurigakan berulang.</li>
+            <li>Melanggar batas 100/hari atau mengubah jeda jadi terlalu cepat.</li>
+          </ul>
+        </div>
+        <div style="background:#0a1f2e;border:1px solid #1e6b8c;border-radius:8px;padding:16px">
+          <h3 style="margin:0 0 10px;color:#38bdf8">⚙️ Alur Pengiriman</h3>
+          <ol style="margin:0;padding-left:18px;font-size:13px;line-height:1.8;color:#bfe3d8">
+            <li>Admin membuat pesan (Broadcast/Tagihan/Jadwal/Bahaya).</li>
+            <li>Sistem memfilter kontak berizin & tidak berhenti.</li>
+            <li>Pesan dikirim satu per satu dengan jeda & simulasi mengetik.</li>
+            <li>Setiap 15 pesan, sistem beristirahat 12 menit.</li>
+            <li>Notifikasi hasil (sukses/gagal) dikirim ke Telegram & WA admin.</li>
+          </ol>
+        </div>
+        <div style="background:#1a2e0a;border:1px solid #4a8c1e;border-radius:8px;padding:16px">
+          <h3 style="margin:0 0 10px;color:#a3e635">💡 Tips Aman</h3>
+          <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.8;color:#ecfccb">
+            <li>Gunakan nomor lama yang sudah "matang" (bukan nomor baru).</li>
+            <li>Jaga rasio: jangan 100% broadcast, sesekali balas chat masuk.</li>
+            <li>Hindari kata promosi berlebihan & tautan pendek.</li>
+            <li>Pantau notifikasi; bila ada peringatan, hentikan sementara.</li>
+          </ul>
+        </div>
+      </div>
+    `));
   });
 
   // Main admin dashboard
