@@ -168,10 +168,19 @@ function loadTabData(tabName) {
 }
 
 // Load functions
+let _cariTimer = null;
+function debounceCari() {
+  clearTimeout(_cariTimer);
+  _cariTimer = setTimeout(loadKontak, 300);
+}
 async function loadKontak() {
   const kode = document.getElementById('filter-kategori')?.value || '';
-  const url = kode ? ('/admin/api/kontak?kode=' + encodeURIComponent(kode)) : '/admin/api/kontak';
-  const res = await fetch(url);
+  const q = document.getElementById('cari-kontak')?.value || '';
+  const params = new URLSearchParams();
+  if (kode) params.set('kode', kode);
+  if (q.trim().length >= 2) params.set('q', q.trim());
+  const qs = params.toString();
+  const res = await fetch('/admin/api/kontak' + (qs ? ('?' + qs) : ''));
   const data = await res.json();
   const tbody = document.querySelector('#tabel-kontak tbody');
   tbody.innerHTML = data.map(c => \`
@@ -1071,6 +1080,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px">
           <h3 style="margin:0">Daftar Kontak</h3>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input type="text" id="cari-kontak" placeholder="Cari nama (min 2 huruf, awal/akhir)" oninput="debounceCari()" style="padding:6px;min-width:220px">
             <select id="filter-kategori" onchange="loadKontak()" style="padding:6px">
               <option value="">Semua Kategori</option>
               <option value="WALI_SANTRI">WALI_SANTRI</option>
@@ -1312,10 +1322,17 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
 
   // Admin API endpoints
   app.get("/admin/api/kontak", requireAdmin, (req, res) => {
-    const { channel, kode } = req.query;
+    const { channel, kode, q } = req.query;
     let data = db.semua();
     if (channel) data = data.filter(c => c.channel === channel);
     if (kode) data = data.filter(c => c.kode === kode);
+    const s = String(q || "").trim().toLowerCase();
+    if (s.length >= 2) {
+      data = data.filter(c => {
+        const n = (c.nama || "").toLowerCase();
+        return n.startsWith(s) || n.endsWith(s);
+      });
+    }
     res.json(data);
   });
 
