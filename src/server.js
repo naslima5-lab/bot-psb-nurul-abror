@@ -185,6 +185,7 @@ async function loadKontak() {
   const tbody = document.querySelector('#tabel-kontak tbody');
   tbody.innerHTML = data.map(c => \`
     <tr>
+      <td><input type="checkbox" class="kontak-cb" value="\${c.channel}:\${c.id}" onchange="perbaruiBulk()"></td>
       <td>\${c.nama || '-'}</td>
       <td>\${c.id}</td>
       <td>\${c.channel}</td>
@@ -197,6 +198,7 @@ async function loadKontak() {
         <button class="danger" onclick="hapusKontak('\${c.channel}', '\${c.id}')">Hapus</button>
       </td>
     </tr>\`).join('');
+  perbaruiBulk();
   muatStatusKlasifikasi();
 }
 
@@ -220,6 +222,32 @@ async function simpanAturan() {
   const r = await fetch('/admin/api/kontak/aturan', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({aturan})});
   const d = await r.json();
   showStatus(d.success ? '✅' : '❌', d.success ? 'Aturan Disimpan' : 'Gagal', d.success ? 'AI akan mengikuti aturan ini saat klasifikasi' : (d.error || ''));
+}
+
+// ===== Pilih massal & terapkan kategori =====
+function toggleSemua(cb) {
+  document.querySelectorAll('.kontak-cb').forEach(x => { x.checked = cb.checked; });
+  perbaruiBulk();
+}
+function perbaruiBulk() {
+  const dipilih = [...document.querySelectorAll('.kontak-cb:checked')];
+  const bar = document.getElementById('bulk-bar');
+  const cnt = document.getElementById('bulk-count');
+  if (bar) bar.style.display = dipilih.length ? 'flex' : 'none';
+  if (cnt) cnt.textContent = dipilih.length + ' dipilih';
+  const semua = document.getElementById('pilih-semua');
+  const total = document.querySelectorAll('.kontak-cb').length;
+  if (semua) semua.checked = total > 0 && dipilih.length === total;
+}
+async function terapkanMassal() {
+  const keys = [...document.querySelectorAll('.kontak-cb:checked')].map(x => x.value);
+  if (!keys.length) { showStatus('❌','Kosong','Pilih minimal satu kontak'); return; }
+  const kode = document.getElementById('bulk-kategori').value;
+  showStatus('⏳','Menerapkan...', keys.length + ' kontak → ' + (kode || '(kosong)'));
+  const r = await fetch('/admin/api/kontak/kategori-massal', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({keys, kode})});
+  const d = await r.json();
+  showStatus(d.success ? '✅' : '❌', d.success ? 'Kategori Diterapkan' : 'Gagal', d.success ? (d.diubah + ' kontak diperbarui') : (d.error || ''));
+  loadKontak();
 }
 
 async function klasifikasiAI() {
@@ -1082,6 +1110,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
             <input type="text" id="cari-kontak" placeholder="Cari nama (min 2 huruf, awal/akhir, peka B/k)" oninput="debounceCari()" style="padding:6px;min-width:220px">
             <select id="filter-kategori" onchange="loadKontak()" style="padding:6px">
               <option value="">Semua Kategori</option>
+              <option value="__kosong__">Belum Berkategori</option>
               <option value="WALI_SANTRI">WALI_SANTRI</option>
               <option value="CALON_SANTRI">CALON_SANTRI</option>
               <option value="GURU">GURU</option>
@@ -1090,6 +1119,18 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
             </select>
             <button onclick="bukaModalTambahKontak()">+ Tambah Kontak</button>
           </div>
+        </div>
+        <div id="bulk-bar" style="display:none;background:#08221d;border:1px solid #1f6b5c;border-radius:8px;padding:10px;margin-bottom:12px;align-items:center;gap:8px;flex-wrap:wrap">
+          <span id="bulk-count" style="font-size:13px;color:#bfe3d8">0 dipilih</span>
+          <select id="bulk-kategori" style="padding:6px">
+            <option value="WALI_SANTRI">WALI_SANTRI</option>
+            <option value="CALON_SANTRI">CALON_SANTRI</option>
+            <option value="GURU">GURU</option>
+            <option value="ALUMNI">ALUMNI</option>
+            <option value="DONATUR">DONATUR</option>
+            <option value="">-- Kosongkan --</option>
+          </select>
+          <button type="button" onclick="terapkanMassal()">✅ Terapkan ke Terpilih</button>
         </div>
         <div style="background:#0a1f2e;border:1px solid #1e6b8c;border-radius:8px;padding:12px;margin-bottom:16px">
           <div style="font-size:13px;color:#bfe3d8;margin-bottom:8px">
@@ -1106,7 +1147,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         </div>
         <div style="overflow-x:auto">
           <table id="tabel-kontak">
-            <thead><tr><th>Nama</th><th>Nomor/ID</th><th>Channel</th><th>Kategori</th><th>Keterangan</th><th>Izin</th><th>Berhenti</th><th>Aksi</th></tr></thead>
+            <thead><tr><th><input type="checkbox" id="pilih-semua" onchange="toggleSemua(this)"></th><th>Nama</th><th>Nomor/ID</th><th>Channel</th><th>Kategori</th><th>Keterangan</th><th>Izin</th><th>Berhenti</th><th>Aksi</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -1324,7 +1365,8 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     const { channel, kode, q } = req.query;
     let data = db.semua();
     if (channel) data = data.filter(c => c.channel === channel);
-    if (kode) data = data.filter(c => c.kode === kode);
+    if (kode === "__kosong__") data = data.filter(c => !c.kode);
+    else if (kode) data = data.filter(c => c.kode === kode);
     const s = String(q || "").trim();
     if (s.length >= 2) {
       data = data.filter(c => {
@@ -1333,6 +1375,22 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       });
     }
     res.json(data);
+  });
+
+  // Terapkan kategori ke banyak kontak sekaligus (massal via checkbox).
+  app.post("/admin/api/kontak/kategori-massal", requireAdmin, async (req, res) => {
+    try {
+      const { keys = [], kode = "" } = req.body || {};
+      if (!Array.isArray(keys) || !keys.length) return res.status(400).json({ error: "Tidak ada kontak dipilih" });
+      let diubah = 0;
+      for (const k of keys) if (db.setKodeKontak(k, kode)) diubah++;
+      await notifyDashboard("Kategori Massal", "sukses", `${diubah} kontak → ${kode || "(kosong)"}`);
+      await cadangSekarang();
+      res.json({ success: true, diubah });
+    } catch (e) {
+      await notifyDashboard("Kategori Massal", "gagal", e.message);
+      res.status(500).json({ error: e.message });
+    }
   });
 
   app.post("/admin/api/kontak", requireAdmin, async (req, res) => {
