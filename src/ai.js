@@ -648,3 +648,34 @@ Aturan:
       keterangan: String(c.keterangan || "").trim(),
     }));
 }
+
+// Kelompokkan (klasifikasi) kontak ke kategori berdasarkan nama/teks.
+// batch: [{ kunci, nama, keterangan }] -> [{ kunci, kode }]
+export async function klasifikasiKontak(batch) {
+  if (!batch?.length) return [];
+  const daftar = batch.map((c) => `- ${c.kunci} | nama: ${c.nama || "-"} | teks: ${c.keterangan || "-"}`).join("\n");
+  const systemPrompt = `Anda adalah asisten pengelompokan kontak pondok pesantren. Tetapkan SATU kategori untuk setiap kontak berdasarkan nama dan teks yang tersedia.
+
+Kategori valid (pilih salah satu, atau kosong bila benar-benar tidak jelas):
+- WALI_SANTRI (orang tua/wali santri)
+- CALON_SANTRI (calon pendaftar santri baru)
+- GURU (ustadz/guru/tendik)
+- ALUMNI (mantan santri)
+- DONATUR (pendukung/penyumbang)
+
+Keluarkan HANYA JSON array valid, tanpa markdown/penjelasan. Format tiap elemen:
+{"kunci":"<kunci asli>","kode":"<KATEGORI>"}
+Gunakan kunci PERSIS seperti diberikan. Bila tidak yakin, isi kode dengan "". Jangan mengarang kunci baru.`;
+  const userMsg = `Daftar kontak:\n${daftar}`;
+  const mentah = await panggilGroq(systemPrompt, [{ role: "user", content: userMsg }], 1500);
+  let bersih = mentah.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const mulai = bersih.indexOf("[");
+  const akhir = bersih.lastIndexOf("]");
+  if (mulai !== -1 && akhir !== -1) bersih = bersih.slice(mulai, akhir + 1);
+  let arr;
+  try { arr = JSON.parse(bersih); } catch { throw new Error("AI tidak mengembalikan JSON valid"); }
+  if (!Array.isArray(arr)) throw new Error("Format hasil AI bukan array");
+  return arr
+    .filter((c) => c && c.kunci)
+    .map((c) => ({ kunci: String(c.kunci), kode: String(c.kode || "").toUpperCase().trim() }));
+}

@@ -260,6 +260,28 @@ export function imporKontakArray(items) {
   return { baru, dilewati };
 }
 
+// Ambil kontak yang belum punya kategori (untuk diklasifikasi AI).
+export function kontakBelumDiklasifikasi(limit = 40) {
+  return Object.entries(data)
+    .filter(([k, c]) => !c.kode && !c.berhenti)
+    .slice(0, limit)
+    .map(([k, c]) => ({ kunci: k, nama: c.nama || "", keterangan: c.keterangan || "" }));
+}
+
+// Set kategori satu kontak berdasarkan kunci "channel:id".
+export function setKodeKontak(kunci, kode) {
+  const c = data[kunci];
+  if (!c) return false;
+  c.kode = KATEGORI_VALID.includes(kode) ? kode : "";
+  simpan();
+  return true;
+}
+
+// Hitung kontak yang belum berkategori.
+export function jumlahBelumDiklasifikasi() {
+  return Object.values(data).filter((c) => !c.kode && !c.berhenti).length;
+}
+
 export function deteksiPerintah(teks) {
   const t = teks.trim().toLowerCase();
   if (KATA_STOP.includes(t)) return "stop";

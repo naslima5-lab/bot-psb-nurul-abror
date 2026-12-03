@@ -168,7 +168,9 @@ function loadTabData(tabName) {
 
 // Load functions
 async function loadKontak() {
-  const res = await fetch('/admin/api/kontak');
+  const kode = document.getElementById('filter-kategori')?.value || '';
+  const url = kode ? ('/admin/api/kontak?kode=' + encodeURIComponent(kode)) : '/admin/api/kontak';
+  const res = await fetch(url);
   const data = await res.json();
   const tbody = document.querySelector('#tabel-kontak tbody');
   tbody.innerHTML = data.map(c => \`
@@ -185,6 +187,35 @@ async function loadKontak() {
         <button class="danger" onclick="hapusKontak('\${c.channel}', '\${c.id}')">Hapus</button>
       </td>
     </tr>\`).join('');
+  muatStatusKlasifikasi();
+}
+
+async function muatStatusKlasifikasi() {
+  try {
+    const res = await fetch('/admin/api/kontak/klasifikasi-status');
+    const d = await res.json();
+    const el = document.getElementById('klasifikasi-sisa');
+    if (el) el.textContent = d.sisa > 0 ? (d.sisa + ' kontak belum berkategori') : '✅ semua kontak sudah berkategori';
+  } catch {}
+}
+
+async function klasifikasiAI() {
+  showStatus('⏳', 'Klasifikasi AI Dimulai', 'AI mengelompokkan kontak per batch. Biarkan jendela ini terbuka.');
+  let totalDiproses = 0;
+  try {
+    while (true) {
+      const res = await fetch('/admin/api/kontak/klasifikasi-ai', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({limit:40})});
+      const d = await res.json();
+      if (d.error) { showStatus('❌','Klasifikasi Gagal', d.error); return; }
+      totalDiproses += (d.diproses || 0);
+      muatStatusKlasifikasi();
+      if (!d.sisa || d.diproses === 0) break;
+      showStatus('⏳','Klasifikasi Berjalan...', totalDiproses + ' kontak diproses, sisa ' + d.sisa);
+      await new Promise(r => setTimeout(r, 1500));
+    }
+    showStatus('✅','Klasifikasi Selesai', totalDiproses + ' kontak dikelompokkan');
+    loadKontak();
+  } catch (e) { showStatus('❌','Error', e.message); }
 }
 
 async function loadTagihan() {
@@ -868,9 +899,27 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
 
       <!-- TAB KONTAK -->
       <div id="panel-kontak" class="panel active">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px">
           <h3 style="margin:0">Daftar Kontak</h3>
-          <button onclick="bukaModalTambahKontak()">+ Tambah Kontak</button>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="filter-kategori" onchange="loadKontak()" style="padding:6px">
+              <option value="">Semua Kategori</option>
+              <option value="WALI_SANTRI">WALI_SANTRI</option>
+              <option value="CALON_SANTRI">CALON_SANTRI</option>
+              <option value="GURU">GURU</option>
+              <option value="ALUMNI">ALUMNI</option>
+              <option value="DONATUR">DONATUR</option>
+            </select>
+            <button onclick="bukaModalTambahKontak()">+ Tambah Kontak</button>
+          </div>
+        </div>
+        <div style="background:#0a1f2e;border:1px solid #1e6b8c;border-radius:8px;padding:12px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <div style="font-size:13px;color:#bfe3d8">
+            🤖 <strong>Kelompokkan otomatis dengan AI</strong> — <span id="klasifikasi-sisa">-</span>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" onclick="klasifikasiAI()">🤖 Mulai Klasifikasi AI</button>
+          </div>
         </div>
         <div style="overflow-x:auto">
           <table id="tabel-kontak">
@@ -1446,6 +1495,30 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     g.putusGoogle();
     await notifyDashboard("Putuskan Google Contacts", "sukses", "Token dihapus");
     res.json({ success: true });
+  });
+
+  // ===== KLASIFIKASI KONTAK VIA AI (pengelompokan kategori) =====
+  app.get("/admin/api/kontak/klasifikasi-status", requireAdmin, (req, res) => {
+    res.json({ sisa: db.jumlahBelumDiklasifikasi() });
+  });
+
+  app.post("/admin/api/kontak/klasifikasi-ai", requireAdmin, async (req, res) => {
+    try {
+      const limit = Math.min(Number(req.body?.limit) || 40, 80);
+      const batch = db.kontakBelumDiklasifikasi(limit);
+      if (!batch.length) return res.json({ success: true, diproses: 0, sisa: 0, pesan: "Semua kontak sudah berkategori" });
+      await notifyProgress("Klasifikasi Kontak AI", `Mengelompokkan ${batch.length} kontak...`);
+      const { klasifikasiKontak } = await import("./ai.js");
+      const hasil = await klasifikasiKontak(batch);
+      let diubah = 0;
+      for (const h of hasil) if (db.setKodeKontak(h.kunci, h.kode)) diubah++;
+      const sisa = db.jumlahBelumDiklasifikasi();
+      res.json({ success: true, diproses: diubah, sisa });
+      if (sisa === 0) await notifyDashboard("Klasifikasi Kontak AI", "sukses", "Semua kontak selesai dikelompokkan");
+    } catch (e) {
+      await notifyDashboard("Klasifikasi Kontak AI", "gagal", e.message);
+      res.status(500).json({ error: e.message });
+    }
   });
 
   // ===== PERINGATAN BAHAYA / KEGAWATDARURATAN =====
