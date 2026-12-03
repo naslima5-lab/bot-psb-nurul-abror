@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { DIR_DATA, DIR_SESI } from "./lokasi.js";
 import * as db from "./db.js";
+import { notifyDashboard, notifyProgress } from "./telegram.js";
 
 const AKAR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -135,6 +136,16 @@ function showTab(tabName) {
   document.getElementById('panel-' + tabName).classList.add('active');
   event.target.classList.add('active');
   loadTabData(tabName);
+}
+
+// Status bar
+function showStatus(icon, title, detail) {
+  const bar = document.getElementById('status-bar');
+  document.getElementById('status-icon').textContent = icon;
+  document.getElementById('status-title').textContent = title;
+  document.getElementById('status-detail').textContent = detail;
+  bar.style.display = 'block';
+  setTimeout(() => { bar.style.display = 'none'; }, 10000);
 }
 
 function loadTabData(tabName) {
@@ -362,46 +373,52 @@ function bukaModalTambahKirim() {
 // Action functions
 async function kirimTagihan(id) {
   if (!confirm('Kirim tagihan ini sekarang?')) return;
+  showStatus('⏳', 'Mengirim Tagihan...', 'Sedang memproses pengiriman ke kontak target');
   const res = await fetch('/admin/api/tagihan/kirim', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
   const data = await res.json();
-  alert('Terkirim: ' + data.sent + ' | Error: ' + data.errors.length);
+  showStatus(data.errors.length ? '❌' : '✅', 'Kirim Tagihan ' + (data.errors.length ? 'Gagal' : 'Sukses'), 'Terkirim: ' + data.sent + ' | Error: ' + data.errors.length);
 }
 
 async function hapusTagihan(id) {
   if (!confirm('Hapus tagihan ini?')) return;
   await fetch('/admin/api/tagihan', {method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
+  showStatus('✅', 'Tagihan Dihapus', 'Data tagihan berhasil dihapus');
   loadTagihan();
 }
 
 async function hapusJadwal(id) {
   if (!confirm('Hapus jadwal ini?')) return;
   await fetch('/admin/api/jadwal', {method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
+  showStatus('✅', 'Jadwal Dihapus', 'Data jadwal berhasil dihapus');
   loadJadwal();
 }
 
 async function hapusKirim(id) {
   if (!confirm('Hapus pengiriman ini?')) return;
   await fetch('/admin/api/kirim', {method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
+  showStatus('✅', 'Pengiriman Dihapus', 'Data pengiriman berhasil dihapus');
   loadKirim();
 }
 
 async function eksekusiKirim(id) {
   if (!confirm('Eksekusi pengiriman ini sekarang?')) return;
+  showStatus('⏳', 'Mengeksekusi Pengiriman...', 'Sedang memproses broadcast ke target');
   const res = await fetch('/admin/api/kirim/eksekusi', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
   const data = await res.json();
-  alert('Terkirim: ' + data.sent + ' | Error: ' + data.errors.length);
+  showStatus(data.errors.length ? '❌' : '✅', 'Eksekusi ' + (data.errors.length ? 'Gagal' : 'Sukses'), 'Terkirim: ' + data.sent + ' | Error: ' + data.errors.length);
 }
 
 async function hapusKontak(channel, id) {
   if (!confirm('Hapus kontak ini?')) return;
   await fetch('/admin/api/kontak', {method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({channel, id})});
+  showStatus('✅', 'Kontak Dihapus', 'Kontak berhasil dihapus/nonaktif');
   loadKontak();
 }
 
-function editKontak(channel, id) { alert('Edit kontak: ' + channel + ':' + id); }
-function editJadwal(id) { alert('Edit jadwal: ' + id); }
-function refreshGrupWA() { loadGrup(); }
-function pilihGrup(id, subject) { alert('Grup dipilih: ' + subject); }
+function editKontak(channel, id) { showStatus('ℹ️', 'Edit Kontak', channel + ':' + id); }
+function editJadwal(id) { showStatus('ℹ️', 'Edit Jadwal', id); }
+function refreshGrupWA() { showStatus('⏳', 'Mengambil Grup WA...', 'Memanggil sock.groupFetchAllParticipating()'); loadGrup(); }
+function pilihGrup(id, subject) { showStatus('✅', 'Grup Dipilih', subject); }
 
 // Form handlers
 document.addEventListener('DOMContentLoaded', () => {
@@ -592,6 +609,18 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         <button class="tab" onclick="showTab('impor')">📥 Impor CSV</button>
       </div>
 
+      <!-- STATUS BAR -->
+      <div id="status-bar" style="margin-bottom:16px;padding:12px;background:#08221d;border:1px solid #1f6b5c;border-radius:8px;display:none">
+        <div style="display:flex;align-items:center;gap:8px">
+          <span id="status-icon" style="font-size:18px">ℹ️</span>
+          <div>
+            <div id="status-title" style="font-weight:600;color:#14b87a">-</div>
+            <div id="status-detail" style="font-size:12px;color:#bfe3d8">-</div>
+          </div>
+          <button onclick="document.getElementById('status-bar').style.display='none'" style="margin-left:auto;background:none;border:none;color:#bfe3d8;cursor:pointer">×</button>
+        </div>
+      </div>
+
       <!-- TAB KONTAK -->
       <div id="panel-kontak" class="panel active">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
@@ -732,7 +761,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     res.json(data);
   });
 
-  app.post("/admin/api/kontak", requireAdmin, (req, res) => {
+  app.post("/admin/api/kontak", requireAdmin, async (req, res) => {
     try {
       const { channel, id, nama, kode, keterangan, izin } = req.body;
       if (!channel || !id) return res.status(400).json({ error: "channel dan id wajib diisi" });
@@ -747,19 +776,23 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         jumlahFollowup: 0, tanpaBalasan: 0, riwayatKirim: [], lead: {},
       };
       db.ubah(channel, id, item);
-      res.json({ success: true, data: item });
+      await notifyDashboard("Tambah/Edit Kontak", "sukses", `${nama || id} (${kode || "tanpa kategori"})`);
+      res.json({ success: true, data: item, notif: "Kontak tersimpan, notifikasi terkirim" });
     } catch (e) {
+      await notifyDashboard("Tambah/Edit Kontak", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
 
-  app.delete("/admin/api/kontak", requireAdmin, (req, res) => {
+  app.delete("/admin/api/kontak", requireAdmin, async (req, res) => {
     try {
       const { channel, id } = req.body;
       if (!channel || !id) return res.status(400).json({ error: "channel dan id wajib diisi" });
       db.ubah(channel, id, { berhenti: true, izin: false });
+      await notifyDashboard("Nonaktifkan Kontak", "sukses", `${channel}:${id}`);
       res.json({ success: true });
     } catch (e) {
+      await notifyDashboard("Nonaktifkan Kontak", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
@@ -768,20 +801,24 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     res.json(db.tagihanSemua());
   });
 
-  app.post("/admin/api/tagihan", requireAdmin, (req, res) => {
+  app.post("/admin/api/tagihan", requireAdmin, async (req, res) => {
     try {
       const item = db.tagihanSimpan(req.body);
+      await notifyDashboard("Buat Tagihan/Pengumuman", "sukses", item.judul || item.id);
       res.json({ success: true, data: item });
     } catch (e) {
+      await notifyDashboard("Buat Tagihan/Pengumuman", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
 
-  app.delete("/admin/api/tagihan", requireAdmin, (req, res) => {
+  app.delete("/admin/api/tagihan", requireAdmin, async (req, res) => {
     try {
       db.tagihanHapus(req.body.id);
+      await notifyDashboard("Hapus Tagihan/Pengumuman", "sukses", req.body.id);
       res.json({ success: true });
     } catch (e) {
+      await notifyDashboard("Hapus Tagihan/Pengumuman", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
@@ -791,6 +828,8 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       const { id, targetKode, customMessage } = req.body;
       const tagihan = db.tagihanAmbil(id);
       if (!tagihan) return res.status(404).json({ error: "Tagihan tidak ditemukan" });
+      
+      await notifyProgress("Kirim Tagihan", `Memulai pengiriman "${tagihan.judul}"...`);
       
       const targets = db.filterKontak({ kode: targetKode || "WALI_SANTRI", izin: true, berhenti: false });
       let sent = 0;
@@ -811,16 +850,19 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
             await kirimTelegram(c.id, pesan);
           }
           sent++;
-          await new Promise(r => setTimeout(r, 25000 + Math.random() * 30000)); // 25-55 detik
-          if (sent % 15 === 0) await new Promise(r => setTimeout(r, 12 * 60 * 1000)); // 12 menit
-          if (sent >= 100) break; // batas 100/hari
+          if (sent % 10 === 0) await notifyProgress("Kirim Tagihan", `Progress: ${sent}/${targets.length} terkirim`);
+          await new Promise(r => setTimeout(r, 25000 + Math.random() * 30000));
+          if (sent % 15 === 0) await new Promise(r => setTimeout(r, 12 * 60 * 1000));
+          if (sent >= 100) break;
         } catch (e) {
           errors.push(`${c.nama}: ${e.message}`);
         }
       }
       
+      await notifyDashboard("Kirim Tagihan", errors.length ? "gagal" : "sukses", `${sent} terkirim, ${errors.length} gagal dari ${targets.length} target`);
       res.json({ success: true, sent, errors });
     } catch (e) {
+      await notifyDashboard("Kirim Tagihan", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
@@ -829,20 +871,24 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     res.json(db.jadwalSemua());
   });
 
-  app.post("/admin/api/jadwal", requireAdmin, (req, res) => {
+  app.post("/admin/api/jadwal", requireAdmin, async (req, res) => {
     try {
       const item = db.jadwalSimpan(req.body);
+      await notifyDashboard("Tambah/Edit Jadwal", "sukses", `${item.hari} ${item.jam} - ${item.namaGuru || item.mataPelajaran || item.id}`);
       res.json({ success: true, data: item });
     } catch (e) {
+      await notifyDashboard("Tambah/Edit Jadwal", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
 
-  app.delete("/admin/api/jadwal", requireAdmin, (req, res) => {
+  app.delete("/admin/api/jadwal", requireAdmin, async (req, res) => {
     try {
       db.jadwalHapus(req.body.id);
+      await notifyDashboard("Hapus Jadwal", "sukses", req.body.id);
       res.json({ success: true });
     } catch (e) {
+      await notifyDashboard("Hapus Jadwal", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
@@ -851,20 +897,24 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     res.json(db.kirimTerjadwalSemua());
   });
 
-  app.post("/admin/api/kirim", requireAdmin, (req, res) => {
+  app.post("/admin/api/kirim", requireAdmin, async (req, res) => {
     try {
       const item = db.kirimTerjadwalSimpan(req.body);
+      await notifyDashboard("Buat Pengiriman Terjadwal", "sukses", `${item.judul} @ ${item.waktu || "-"}`);
       res.json({ success: true, data: item });
     } catch (e) {
+      await notifyDashboard("Buat Pengiriman Terjadwal", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
 
-  app.delete("/admin/api/kirim", requireAdmin, (req, res) => {
+  app.delete("/admin/api/kirim", requireAdmin, async (req, res) => {
     try {
       db.kirimTerjadwalHapus(req.body.id);
+      await notifyDashboard("Hapus Pengiriman Terjadwal", "sukses", req.body.id);
       res.json({ success: true });
     } catch (e) {
+      await notifyDashboard("Hapus Pengiriman Terjadwal", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
@@ -874,6 +924,8 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       const { id } = req.body;
       const item = db.kirimTerjadwalAmbil(id);
       if (!item) return res.status(404).json({ error: "Pengiriman tidak ditemukan" });
+      
+      await notifyProgress("Eksekusi Pengiriman", `Memulai "${item.judul}"...`);
       
       let sent = 0;
       const errors = [];
@@ -916,14 +968,17 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       
       db.kirimTerjadwalSimpan({ ...item, terakhirKirim: new Date().toISOString(), totalTerkirim: (item.totalTerkirim || 0) + sent });
       
+      await notifyDashboard("Eksekusi Pengiriman", errors.length ? "gagal" : "sukses", `${sent} terkirim, ${errors.length} gagal`);
       res.json({ success: true, sent, errors });
     } catch (e) {
+      await notifyDashboard("Eksekusi Pengiriman", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
 
   app.post("/admin/api/grup/refresh", requireAdmin, async (req, res) => {
     try {
+      await notifyProgress("Ambil Daftar Grup WA", "Memanggil sock.groupFetchAllParticipating()...");
       const { sock } = await import("./whatsapp-gratis.js");
       if (!sock) return res.status(503).json({ error: "WhatsApp belum tersambung" });
       
@@ -935,7 +990,9 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       }));
       
       res.json({ success: true, groups: groupList });
+      await notifyDashboard("Ambil Daftar Grup WA", "sukses", `${groupList.length} grup ditemukan`);
     } catch (e) {
+      await notifyDashboard("Ambil Daftar Grup WA", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
@@ -948,22 +1005,26 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     }
   });
 
-  app.post("/admin/api/impor/teks", requireAdmin, (req, res) => {
+  app.post("/admin/api/impor/teks", requireAdmin, async (req, res) => {
     try {
       const { csvTeks } = req.body;
       const count = db.imporCsvManual(csvTeks);
+      await notifyDashboard("Impor Kontak CSV", "sukses", `${count} kontak diimpor`);
       res.json({ success: true, imported: count });
     } catch (e) {
+      await notifyDashboard("Impor Kontak CSV", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });
 
-  app.post("/admin/api/impor/jadwal-teks", requireAdmin, (req, res) => {
+  app.post("/admin/api/impor/jadwal-teks", requireAdmin, async (req, res) => {
     try {
       const { csvTeks } = req.body;
       const count = db.imporJadwalCsvManual(csvTeks);
+      await notifyDashboard("Impor Jadwal CSV", "sukses", `${count} jadwal diimpor`);
       res.json({ success: true, imported: count });
     } catch (e) {
+      await notifyDashboard("Impor Jadwal CSV", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });

@@ -136,6 +136,39 @@ export async function notifyAdmin(teks) {
   }
 }
 
+// Notifikasi dashboard ke Telegram + WhatsApp admin
+export async function notifyDashboard(aksi, status, detail = "") {
+  const emoji = status === "sukses" ? "✅" : status === "proses" ? "⏳" : status === "gagal" ? "❌" : "ℹ️";
+  const teks = `${emoji} *Dashboard Admin PSB*\n\n*${aksi}*\nStatus: ${status.toUpperCase()}${detail ? "\nDetail: " + detail : ""}\nWaktu: ${new Date().toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB`;
+  
+  // Kirim ke Telegram admin
+  await notifyAdmin(teks);
+  
+  // Kirim ke WhatsApp admin (nomor dari env NOTIF_WA_ADMIN atau default)
+  const waAdmin = process.env.NOTIF_WA_ADMIN || "6281961919191";
+  try {
+    const { kirimWAGratis } = await import("./whatsapp-gratis.js");
+    await kirimWAGratis(waAdmin, teks.replace(/\*/g, "*"));
+    console.log(`[notif] Dashboard notif terkirim ke WA ${waAdmin}`);
+  } catch (e) {
+    console.warn(`[notif] Gagal kirim WA admin: ${e.message}`);
+  }
+}
+
+// Kirim notifikasi progress (untuk proses yang sedang berjalan)
+export async function notifyProgress(aksi, pesan) {
+  const teks = `⏳ *Dashboard Admin PSB*\n\n*${aksi}*\n${pesan}\nWaktu: ${new Date().toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB`;
+  await notifyAdmin(teks);
+  
+  const waAdmin = process.env.NOTIF_WA_ADMIN || "6281961919191";
+  try {
+    const { kirimWAGratis } = await import("./whatsapp-gratis.js");
+    await kirimWAGratis(waAdmin, teks);
+  } catch (e) {
+    console.warn(`[notif] Gagal kirim WA progress: ${e.message}`);
+  }
+}
+
 // kirim gambar (mis. QR WhatsApp) ke admin
 export async function kirimFotoAdmin(gambar, keterangan) {
   if (!bot) return false;
