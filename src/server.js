@@ -126,7 +126,307 @@ const halamanAdmin = (judul, isi) => `<!doctype html>
   .log-success{color:#2ecc71}
   .log-warn{color:#f39c12}
   .log-error{color:#e74c3c}
-</style></head>
+</style>
+<script>
+// Tab switching
+function showTab(tabName) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-' + tabName).classList.add('active');
+  event.target.classList.add('active');
+  loadTabData(tabName);
+}
+
+function loadTabData(tabName) {
+  if (tabName === 'kontak') loadKontak();
+  if (tabName === 'tagihan') loadTagihan();
+  if (tabName === 'jadwal') loadJadwal();
+  if (tabName === 'kirim') loadKirim();
+  if (tabName === 'grup') loadGrup();
+}
+
+// Load functions
+async function loadKontak() {
+  const res = await fetch('/admin/api/kontak');
+  const data = await res.json();
+  const tbody = document.querySelector('#tabel-kontak tbody');
+  tbody.innerHTML = data.map(c => \`
+    <tr>
+      <td>\${c.nama || '-'}</td>
+      <td>\${c.id}</td>
+      <td>\${c.channel}</td>
+      <td><span class="badge badge-\${(c.kode || 'empty').toLowerCase()}">\${c.kode || '-'}</span></td>
+      <td>\${c.keterangan || '-'}</td>
+      <td>\${c.izin ? '✅' : '❌'}</td>
+      <td>\${c.berhenti ? '⛔' : '✅'}</td>
+      <td>
+        <button class="secondary" onclick="editKontak('\${c.channel}', '\${c.id}')">Edit</button>
+        <button class="danger" onclick="hapusKontak('\${c.channel}', '\${c.id}')">Hapus</button>
+      </td>
+    </tr>\`).join('');
+}
+
+async function loadTagihan() {
+  const res = await fetch('/admin/api/tagihan');
+  const data = await res.json();
+  const container = document.getElementById('daftar-tagihan');
+  if (!data.length) { container.innerHTML = '<p style="color:#7f8c8d">Belum ada tagihan. Klik + Buat Tagihan.</p>'; return; }
+  container.innerHTML = data.map(t => \`
+    <div class="card" style="margin-bottom:12px">
+      <h3>\${t.judul}</h3>
+      <p style="font-size:13px;color:#bfe3d8">Target: \${t.targetKode || 'WALI_SANTRI'} | Aktif: \${t.aktif ? '✅' : '❌'}</p>
+      <p style="font-size:12px;white-space:pre-wrap">\${t.isi}</p>
+      <div style="margin-top:8px">
+        <button onclick="kirimTagihan('\${t.id}')">Kirim Sekarang</button>
+        <button class="danger" onclick="hapusTagihan('\${t.id}')">Hapus</button>
+      </div>
+    </div>\`).join('');
+}
+
+async function loadJadwal() {
+  const res = await fetch('/admin/api/jadwal');
+  const data = await res.json();
+  const tbody = document.querySelector('#tabel-jadwal tbody');
+  tbody.innerHTML = data.map(j => \`
+    <tr>
+      <td>\${j.hari}</td><td>\${j.jam}</td><td>\${j.mataPelajaran || '-'}</td>
+      <td>\${j.kelas || '-'}</td><td>\${j.namaGuru || '-'}</td><td>\${j.nomorWA || '-'}</td>
+      <td>\${j.aktif ? '✅' : '❌'}</td>
+      <td>
+        <button class="secondary" onclick="editJadwal('\${j.id}')">Edit</button>
+        <button class="danger" onclick="hapusJadwal('\${j.id}')">Hapus</button>
+      </td>
+    </tr>\`).join('');
+}
+
+async function loadKirim() {
+  const res = await fetch('/admin/api/kirim');
+  const data = await res.json();
+  const tbody = document.querySelector('#tabel-kirim tbody');
+  tbody.innerHTML = data.map(k => \`
+    <tr>
+      <td>\${k.judul}</td><td>\${k.target || '-'}</td><td>\${k.waktu || '-'}</td>
+      <td>\${k.brosur || '-'}</td><td>\${k.aktif ? '✅' : '❌'}</td>
+      <td>
+        <button onclick="eksekusiKirim('\${k.id}')">Kirim</button>
+        <button class="danger" onclick="hapusKirim('\${k.id}')">Hapus</button>
+      </td>
+    </tr>\`).join('');
+}
+
+async function loadGrup() {
+  const res = await fetch('/admin/api/grup/refresh', {method:'POST'});
+  const data = await res.json();
+  const tbody = document.querySelector('#tabel-grup tbody');
+  const status = document.getElementById('grup-status');
+  if (data.error) { status.textContent = data.error; return; }
+  status.textContent = data.groups.length + ' grup ditemukan';
+  tbody.innerHTML = data.groups.map(g => \`
+    <tr>
+      <td>\${g.subject}</td><td>\${g.id}</td><td>\${g.participants}</td><td>-</td>
+      <td><button onclick="pilihGrup('\${g.id}', '\${g.subject}')">Pilih</button></td>
+    </tr>\`).join('');
+}
+
+// Modal functions
+function bukaModalTambahKontak() {
+  const modal = document.createElement('div');
+  modal.className = 'modal active';
+  modal.innerHTML = \`
+    <div class="modal-content">
+      <div class="modal-header"><h3>Tambah Kontak</h3><button class="btn-close" onclick="this.closest('.modal').remove()">×</button></div>
+      <form id="form-tambah-kontak">
+        <div class="form-group"><label>Channel</label><select name="channel"><option value="whatsapp">WhatsApp</option><option value="telegram">Telegram</option></select></div>
+        <div class="form-group"><label>Nomor/ID</label><input name="id" required placeholder="628123456789"></div>
+        <div class="form-group"><label>Nama</label><input name="nama" placeholder="Nama Wali/Guru"></div>
+        <div class="form-group"><label>Kategori</label><select name="kode">
+          <option value="">-</option><option value="CALON_SANTRI">CALON_SANTRI</option><option value="WALI_SANTRI">WALI_SANTRI</option>
+          <option value="GURU">GURU</option><option value="ALUMNI">ALUMNI</option><option value="DONATUR">DONATUR</option>
+        </select></div>
+        <div class="form-group"><label>Keterangan</label><input name="keterangan" placeholder="Iuran SPP Januari"></div>
+        <div class="form-group"><label class="checkbox-label"><input type="checkbox" name="izin" checked> Izin dihubungi</label></div>
+        <button type="submit">Simpan</button>
+      </form>
+    </div>\`;
+  document.body.appendChild(modal);
+  modal.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const body = Object.fromEntries(fd);
+    body.izin = fd.has('izin');
+    const res = await fetch('/admin/api/kontak', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    if (res.ok) { modal.remove(); loadKontak(); alert('Kontak tersimpan'); }
+    else { const err = await res.json(); alert('Error: ' + err.error); }
+  });
+}
+
+function bukaModalTambahTagihan() {
+  const modal = document.createElement('div');
+  modal.className = 'modal active';
+  modal.innerHTML = \`
+    <div class="modal-content">
+      <div class="modal-header"><h3>Buat Tagihan/Pengumuman</h3><button class="btn-close" onclick="this.closest('.modal').remove()">×</button></div>
+      <form id="form-tambah-tagihan">
+        <div class="form-group"><label>Judul</label><input name="judul" required placeholder="Iuran SPP Januari"></div>
+        <div class="form-group"><label>Target Kode</label><select name="targetKode">
+          <option value="WALI_SANTRI">WALI_SANTRI</option><option value="GURU">GURU</option>
+          <option value="CALON_SANTRI">CALON_SANTRI</option><option value="ALUMNI">ALUMNI</option><option value="DONATUR">DONATUR</option>
+        </select></div>
+        <div class="form-group"><label>Isi Pesan (pakai {nama} & {keterangan})</label><textarea name="isi" class="textarea-rows" required placeholder="Assalamu'alaikum {nama},&#10;&#10;Berikut rincian iuran:&#10;{keterangan}"></textarea></div>
+        <div class="form-group"><label>Keterangan Default</label><input name="keteranganDefault" placeholder="Rp 550.000"></div>
+        <div class="form-group"><label>Jadwal</label><select name="jadwal"><option value="manual">Manual</option><option value="harian">Harian</option><option value="mingguan">Mingguan</option><option value="bulanan">Bulanan</option></select></div>
+        <div class="form-group"><label class="checkbox-label"><input type="checkbox" name="aktif" checked> Aktif</label></div>
+        <button type="submit">Simpan</button>
+      </form>
+    </div>\`;
+  document.body.appendChild(modal);
+  modal.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const body = Object.fromEntries(fd);
+    body.aktif = fd.has('aktif');
+    body.otomatis = body.jadwal !== 'manual';
+    const res = await fetch('/admin/api/tagihan', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    if (res.ok) { modal.remove(); loadTagihan(); alert('Tagihan tersimpan'); }
+    else { const err = await res.json(); alert('Error: ' + err.error); }
+  });
+}
+
+function bukaModalTambahJadwal() {
+  const modal = document.createElement('div');
+  modal.className = 'modal active';
+  modal.innerHTML = \`
+    <div class="modal-content">
+      <div class="modal-header"><h3>Tambah Jadwal Mengajar</h3><button class="btn-close" onclick="this.closest('.modal').remove()">×</button></div>
+      <form id="form-tambah-jadwal">
+        <div class="form-row">
+          <div class="form-group"><label>Hari</label><select name="hari">
+            <option>Senin</option><option>Selasa</option><option>Rabu</option><option>Kamis</option>
+            <option>Jumat</option><option>Sabtu</option><option>Minggu</option>
+          </select></div>
+          <div class="form-group"><label>Jam</label><input name="jam" required placeholder="07:30"></div>
+        </div>
+        <div class="form-group"><label>Mata Pelajaran/Kitab</label><input name="mataPelajaran" required placeholder="Tahfidz 1 Juz"></div>
+        <div class="form-group"><label>Kelas</label><input name="kelas" placeholder="Kelas 1A"></div>
+        <div class="form-group"><label>Nama Guru</label><input name="namaGuru" required placeholder="Ustadz Ahmad"></div>
+        <div class="form-group"><label>Nomor WA Guru</label><input name="nomorWA" required placeholder="628123456789"></div>
+        <div class="form-group"><label class="checkbox-label"><input type="checkbox" name="aktif" checked> Aktif</label></div>
+        <button type="submit">Simpan</button>
+      </form>
+    </div>\`;
+  document.body.appendChild(modal);
+  modal.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const body = Object.fromEntries(fd);
+    body.aktif = fd.has('aktif');
+    const res = await fetch('/admin/api/jadwal', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    if (res.ok) { modal.remove(); loadJadwal(); alert('Jadwal tersimpan'); }
+    else { const err = await res.json(); alert('Error: ' + err.error); }
+  });
+}
+
+function bukaModalTambahKirim() {
+  const modal = document.createElement('div');
+  modal.className = 'modal active';
+  modal.innerHTML = \`
+    <div class="modal-content">
+      <div class="modal-header"><h3>Buat Pengiriman Terjadwal</h3><button class="btn-close" onclick="this.closest('.modal').remove()">×</button></div>
+      <form id="form-tambah-kirim">
+        <div class="form-group"><label>Judul</label><input name="judul" required placeholder="Broadcast Buka Puasa"></div>
+        <div class="form-group"><label>Target</label><select name="target"><option value="kontak">Kontak (pilih kode)</option><option value="grup">Grup WA</option></select></div>
+        <div class="form-group"><label>Kode Target (jika kontak)</label><select name="targetKode">
+          <option value="WALI_SANTRI">WALI_SANTRI</option><option value="GURU">GURU</option>
+          <option value="CALON_SANTRI">CALON_SANTRI</option><option value="ALUMNI">ALUMNI</option><option value="DONATUR">DONATUR</option>
+        </select></div>
+        <div class="form-group"><label>Waktu (ISO)</label><input name="waktu" required placeholder="2025-03-15T18:30:00+07:00"></div>
+        <div class="form-group"><label>Isi Pesan</label><textarea name="isi" class="textarea-rows" required placeholder="Assalamu'alaikum {nama},..."></textarea></div>
+        <div class="form-group"><label>Brosur Lampiran</label><select name="brosur"><option value="">Tidak ada</option><option value="umum">Brosur Umum</option><option value="biaya">Brosur Biaya</option></select></div>
+        <div class="form-group"><label>Keterangan Brosur</label><input name="brosurKeterangan" placeholder="Brosur PSB 2027/2028"></div>
+        <div class="form-group"><label class="checkbox-label"><input type="checkbox" name="aktif" checked> Aktif</label></div>
+        <button type="submit">Simpan</button>
+      </form>
+    </div>\`;
+  document.body.appendChild(modal);
+  modal.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const body = Object.fromEntries(fd);
+    body.aktif = fd.has('aktif');
+    const res = await fetch('/admin/api/kirim', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    if (res.ok) { modal.remove(); loadKirim(); alert('Pengiriman tersimpan'); }
+    else { const err = await res.json(); alert('Error: ' + err.error); }
+  });
+}
+
+// Action functions
+async function kirimTagihan(id) {
+  if (!confirm('Kirim tagihan ini sekarang?')) return;
+  const res = await fetch('/admin/api/tagihan/kirim', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
+  const data = await res.json();
+  alert('Terkirim: ' + data.sent + ' | Error: ' + data.errors.length);
+}
+
+async function hapusTagihan(id) {
+  if (!confirm('Hapus tagihan ini?')) return;
+  await fetch('/admin/api/tagihan', {method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
+  loadTagihan();
+}
+
+async function hapusJadwal(id) {
+  if (!confirm('Hapus jadwal ini?')) return;
+  await fetch('/admin/api/jadwal', {method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
+  loadJadwal();
+}
+
+async function hapusKirim(id) {
+  if (!confirm('Hapus pengiriman ini?')) return;
+  await fetch('/admin/api/kirim', {method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
+  loadKirim();
+}
+
+async function eksekusiKirim(id) {
+  if (!confirm('Eksekusi pengiriman ini sekarang?')) return;
+  const res = await fetch('/admin/api/kirim/eksekusi', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
+  const data = await res.json();
+  alert('Terkirim: ' + data.sent + ' | Error: ' + data.errors.length);
+}
+
+async function hapusKontak(channel, id) {
+  if (!confirm('Hapus kontak ini?')) return;
+  await fetch('/admin/api/kontak', {method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({channel, id})});
+  loadKontak();
+}
+
+function editKontak(channel, id) { alert('Edit kontak: ' + channel + ':' + id); }
+function editJadwal(id) { alert('Edit jadwal: ' + id); }
+function refreshGrupWA() { loadGrup(); }
+function pilihGrup(id, subject) { alert('Grup dipilih: ' + subject); }
+
+// Form handlers
+document.addEventListener('DOMContentLoaded', () => {
+  loadKontak();
+  const formImpor = document.getElementById('form-impor-teks');
+  if (formImpor) formImpor.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const csvTeks = e.target.csvTeks.value;
+    const res = await fetch('/admin/api/impor/teks', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({csvTeks})});
+    const data = await res.json();
+    document.getElementById('hasil-impor-teks').innerHTML = '<div class="alert alert-success">Impor berhasil: ' + data.imported + ' kontak</div>';
+    loadKontak();
+  });
+  const formJadwal = document.getElementById('form-impor-jadwal-teks');
+  if (formJadwal) formJadwal.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const csvTeks = e.target.csvTeks.value;
+    const res = await fetch('/admin/api/impor/jadwal-teks', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({csvTeks})});
+    const data = await res.json();
+    document.getElementById('hasil-impor-jadwal-teks').innerHTML = '<div class="alert alert-success">Impor berhasil: ' + data.imported + ' jadwal</div>';
+    loadJadwal();
+  });
+});
+</script>
+</head>
 <body>
 <div class="container">
   <header>
