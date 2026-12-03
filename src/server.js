@@ -476,6 +476,45 @@ async function muatGrupKeModal() {
   }
 }
 
+// ===== Impor Google Contacts =====
+async function muatStatusGoogle() {
+  try {
+    const res = await fetch('/admin/api/google/status');
+    const d = await res.json();
+    const st = document.getElementById('google-status');
+    const btnC = document.getElementById('google-connect-btn');
+    const btnI = document.getElementById('google-import-btn');
+    const btnP = document.getElementById('google-putus-btn');
+    if (!d.siap) { st.textContent = '❌ Belum dikonfigurasi (isi GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET).'; return; }
+    if (d.terhubung) {
+      st.innerHTML = '✅ Terhubung ke Google Contacts.';
+      btnC.style.display = 'none'; btnI.style.display = 'inline-block'; btnP.style.display = 'inline-block';
+    } else {
+      st.innerHTML = '⚠️ Siap, tetapi belum terhubung. Klik "Hubungkan Google".';
+      btnC.style.display = 'inline-block'; btnI.style.display = 'none'; btnP.style.display = 'none';
+    }
+  } catch (e) { document.getElementById('google-status').textContent = 'Gagal cek status: ' + e.message; }
+}
+async function imporGoogle() {
+  const el = document.getElementById('google-hasil');
+  el.innerHTML = '<div style="color:#bfe3d8">⏳ Mengambil & mengimpor kontak dari Google...</div>';
+  showStatus('⏳', 'Impor Google Contacts...', 'Mengambil kontak dari akun Google');
+  try {
+    const res = await fetch('/admin/api/google/import', {method:'POST'});
+    const d = await res.json();
+    if (d.error) { el.innerHTML = '<div style="color:#f87171">Gagal: ' + d.error + '</div>'; showStatus('❌','Gagal',d.error); return; }
+    el.innerHTML = '<div style="color:#14b87a;font-weight:600">✅ Selesai: ' + d.baru + ' kontak baru, ' + d.dilewati + ' dilewati (total ' + d.total + ')</div>';
+    showStatus('✅','Impor Google Sukses', d.baru + ' kontak baru');
+    loadKontak();
+  } catch (e) { el.innerHTML = '<div style="color:#f87171">Error: ' + e.message + '</div>'; showStatus('❌','Error',e.message); }
+}
+async function putusGoogle() {
+  if (!confirm('Putuskan koneksi Google? Token akan dihapus.')) return;
+  await fetch('/admin/api/google/putus', {method:'POST'});
+  showStatus('✅','Google Diputus','Token dihapus');
+  muatStatusGoogle();
+}
+
 // ===== Impor Cerdas (AI) =====
 async function imporAI() {
   const teks = (document.getElementById('ai-teks')?.value || '').trim();
@@ -627,6 +666,7 @@ function pilihGrup(id, subject) { showStatus('✅', 'Grup Dipilih', subject); }
 document.addEventListener('DOMContentLoaded', () => {
   loadKontak();
   if (typeof gantiTemplateBahaya === 'function') gantiTemplateBahaya();
+  if (typeof muatStatusGoogle === 'function') muatStatusGoogle();
   const formImpor = document.getElementById('form-impor-teks');
   if (formImpor) formImpor.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -918,6 +958,20 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
           </div>
           <button type="button" onclick="imporAI()">🤖 Proses dengan AI & Impor</button>
           <div id="ai-hasil" style="margin-top:12px"></div>
+        </div>
+
+        <div style="background:#0a2a1a;border:1px solid #1e8c4a;border-radius:8px;padding:16px;margin-bottom:24px">
+          <h4 style="margin:0 0 8px;color:#4ade80">📇 Impor dari Google Contacts</h4>
+          <p style="margin:0 0 12px;font-size:13px;color:#bfe3d8">
+            Hubungkan akun Google Anda (izin baca kontak), lalu impor semua nomor dari Google Contacts. Butuh env <code>GOOGLE_CLIENT_ID</code> & <code>GOOGLE_CLIENT_SECRET</code> di Render.
+          </p>
+          <div id="google-status" style="font-size:13px;color:#bfe3d8;margin-bottom:10px">Memeriksa status koneksi Google...</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a href="/admin/api/google/auth" id="google-connect-btn" class="button" style="background:#1e8c4a;text-decoration:none;padding:8px 14px;border-radius:6px;color:#fff;display:none">🔗 Hubungkan Google</a>
+            <button type="button" id="google-import-btn" onclick="imporGoogle()" style="display:none">⬇️ Impor Sekarang</button>
+            <button type="button" id="google-putus-btn" class="danger" onclick="putusGoogle()" style="display:none">Putuskan</button>
+          </div>
+          <div id="google-hasil" style="margin-top:12px"></div>
         </div>
 
         <div style="background:#08221d;border:1px solid #1f6b5c;border-radius:8px;padding:16px;margin-bottom:20px">
@@ -1339,6 +1393,59 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       await notifyDashboard("Impor Kontak via AI", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
+  });
+
+  // ===== IMPOR KONTAK DARI GOOGLE CONTACTS (OAuth) =====
+  app.get("/admin/api/google/status", requireAdmin, async (req, res) => {
+    const g = await import("./google.js");
+    res.json({ siap: g.siapGoogle(), terhubung: g.sudahTerhubung() });
+  });
+
+  app.get("/admin/api/google/auth", requireAdmin, async (req, res) => {
+    const g = await import("./google.js");
+    if (!g.siapGoogle()) return res.status(400).json({ error: "GOOGLE_CLIENT_ID/SECRET belum diisi" });
+    const proto = req.get("x-forwarded-proto") || req.protocol;
+    const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${proto}://${req.get("host")}/admin/api/google/callback`;
+    res.redirect(g.urlAuth(redirectUri));
+  });
+
+  app.get("/admin/api/google/callback", async (req, res) => {
+    const g = await import("./google.js");
+    const proto = req.get("x-forwarded-proto") || req.protocol;
+    const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${proto}://${req.get("host")}/admin/api/google/callback`;
+    try {
+      if (!g.cekState(req.query.state)) throw new Error("State tidak valid, coba hubungkan ulang");
+      if (req.query.error || !req.query.code) throw new Error("Izin Google ditolak/dibatalkan");
+      await g.tukarKode(req.query.code, redirectUri);
+      await notifyDashboard("Hubungkan Google Contacts", "sukses", "Token tersimpan");
+      res.redirect("/admin");
+    } catch (e) {
+      await notifyDashboard("Hubungkan Google Contacts", "gagal", e.message);
+      res.status(400).send(`<h2>Gagal: ${e.message}</h2><a href="/admin">Kembali ke dashboard</a>`);
+    }
+  });
+
+  app.post("/admin/api/google/import", requireAdmin, async (req, res) => {
+    try {
+      const g = await import("./google.js");
+      if (!g.sudahTerhubung()) return res.status(400).json({ error: "Belum terhubung ke Google. Klik Hubungkan Google dulu." });
+      await notifyProgress("Impor Google Contacts", "Mengambil kontak dari Google...");
+      const kontak = await g.ambilKontak();
+      const items = kontak.map((c) => ({ channel: "whatsapp", id: c.phone, nama: c.nama, kode: "", keterangan: "dari Google Contacts" }));
+      const { baru, dilewati } = db.imporKontakArray(items);
+      await notifyDashboard("Impor Google Contacts", "sukses", `${baru} baru, ${dilewati} dilewati (total ${items.length})`);
+      res.json({ success: true, baru, dilewati, total: items.length });
+    } catch (e) {
+      await notifyDashboard("Impor Google Contacts", "gagal", e.message);
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post("/admin/api/google/putus", requireAdmin, async (req, res) => {
+    const g = await import("./google.js");
+    g.putusGoogle();
+    await notifyDashboard("Putuskan Google Contacts", "sukses", "Token dihapus");
+    res.json({ success: true });
   });
 
   // ===== PERINGATAN BAHAYA / KEGAWATDARURATAN =====
