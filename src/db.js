@@ -205,7 +205,7 @@ export function imporCsvManual(teks) {
     if (izin.toLowerCase() !== "ya") continue;
     let nomor = nomorMentah.replace(/\D/g, "");
     if (nomor.startsWith("0")) nomor = "62" + nomor.slice(1);
-    if (nomor.length < 10) continue.
+    if (nomor.length < 10) continue;
     const k = kunci("whatsapp", nomor);
     if (data[k]) continue;
     const kodeBersih = kode.toUpperCase();
