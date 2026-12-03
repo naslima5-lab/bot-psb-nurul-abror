@@ -904,8 +904,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
           <button type="submit" style="width:100%">Masuk</button>
         </form>
         <p style="margin-top:16px;font-size:12px;color:#7f8c8d;text-align:center">
-          Akun: <code>abror</code>, <code>bima</code>, <code>sela</code><br>
-          Password awal: <code>${process.env.ADMIN_PANEL_PASS || "NurulAbror2026!#"}</code>
+          Gunakan akun admin yang telah diberikan.
         </p>
       </div>
     `));
