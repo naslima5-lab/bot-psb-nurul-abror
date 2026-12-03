@@ -658,7 +658,7 @@ export async function klasifikasiKontak(batch, aturan = "") {
   const systemPrompt = `Anda adalah asisten pengelompokan kontak pondok pesantren. Tetapkan SATU kategori untuk setiap kontak berdasarkan ATURAN dari admin di bawah ini. IKUTI ATURAN SECARA MENGIKAT — jangan memakai penilaian sendiri di luar aturan.
 
 === ATURAN ADMIN (WAJIB DIPATUHI) ===
-${aturan || "(belum ada aturan; gunakan kategori valid di bawah)"}
+${aturan || "(Admin belum menulis aturan. Jangan menebak — kosongkan kode bila tidak ada aturan yang cocok.)"}
 === AKHIR ATURAN ===
 
 Kategori valid (pilih salah satu, atau kosong bila aturan tidak menyebut kecocokan):

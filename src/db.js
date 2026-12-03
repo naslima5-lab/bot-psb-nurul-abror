@@ -79,19 +79,14 @@ export function muatUlang() {
 }
 
 // Aturan pengelompokan kategori (perintah dari admin, dipakai AI saat klasifikasi).
-const ATURAN_DEFAULT = `Kelompokkan berdasarkan kata kunci pada nama/teks:
-- GURU: ustadz, ustadzah, guru, tendik, pegawai, karyawan, admin.
-- WALI_SANTRI: wali, orang tua, ayah, ibu, bapak, ibu santri.
-- CALON_SANTRI: calon, pendaftar, daftar, santri baru.
-- ALUMNI: alumni, mantan, lulusan.
-- DONATUR: donatur, donasi, pendukung, sponsor.
-Bila tidak ada kata kunci yang cocok, kosongkan kode.`;
+// SENGAJA KOSONG: admin menulis sendiri dengan gaya/bahasa masing-masing.
+const ATURAN_DEFAULT = "";
 export function ambilAturan() {
-  try { const t = fs.readFileSync(FILE_ATURAN, "utf8").replace(/^\uFEFF/, "").trim(); return t || ATURAN_DEFAULT; } catch { return ATURAN_DEFAULT; }
+  try { return fs.readFileSync(FILE_ATURAN, "utf8").replace(/^\uFEFF/, "").trim(); } catch { return ATURAN_DEFAULT; }
 }
 export function simpanAturan(teks) {
   fs.mkdirSync(DIR, { recursive: true });
-  fs.writeFileSync(FILE_ATURAN, String(teks || "").trim() || ATURAN_DEFAULT);
+  fs.writeFileSync(FILE_ATURAN, String(teks || "").trim());
 }
 
 function simpan() {

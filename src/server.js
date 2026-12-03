@@ -1097,8 +1097,8 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
             🤖 <strong>Kelompokkan otomatis dengan AI</strong> — <span id="klasifikasi-sisa">-</span>
           </div>
           <div class="form-group" style="margin-bottom:8px">
-            <label>Aturan Pengelompokan (perintah Anda — AI mengikuti ini, bukan menebak sendiri)</label>
-            <textarea id="aturan-kategori" class="textarea-rows" placeholder="Tulis kata kunci & kategorinya, contoh:&#10;guru/ustadz -> GURU&#10;wali/orang tua -> WALI_SANTRI"></textarea>
+            <label>Aturan Pengelompokan (tulis sendiri dengan bahasa Anda — AI mengikuti persis, tidak menebak)</label>
+            <textarea id="aturan-kategori" class="textarea-rows" placeholder="Tulis aturan Anda sendiri, bebas. Contoh gaya:&#10;Kalau nama mengandung kata ustadz atau guru, masukkan GURU.&#10;Kalau ada kata wali atau orang tua, masukkan WALI_SANTRI.&#10;dst. Boleh bahasa sendiri, tidak harus format tertentu."></textarea>
           </div>
           <div style="display:flex;gap:8px">
             <button type="button" class="secondary" onclick="simpanAturan()">💾 Simpan Aturan</button>
