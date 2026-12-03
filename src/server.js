@@ -476,6 +476,36 @@ async function muatGrupKeModal() {
   }
 }
 
+// ===== Impor Cerdas (AI) =====
+async function imporAI() {
+  const teks = (document.getElementById('ai-teks')?.value || '').trim();
+  const file = document.getElementById('ai-foto')?.files?.[0];
+  const hasilEl = document.getElementById('ai-hasil');
+  if (!teks && !file) { showStatus('❌', 'Kosong', 'Isi teks atau pilih foto dulu'); return; }
+  let gambarBase64 = '', mime = 'image/jpeg';
+  if (file) {
+    if (file.size > 20 * 1024 * 1024) { showStatus('❌', 'Foto Terlalu Besar', 'Maksimal 20MB'); return; }
+    gambarBase64 = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(',')[1]);
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+    mime = file.type || 'image/jpeg';
+  }
+  hasilEl.innerHTML = '<div style="color:#bfe3d8">⏳ AI sedang membaca & mengekstrak kontak...</div>';
+  showStatus('⏳', 'Memproses dengan AI...', 'AI membaca sumber & mengekstrak kontak');
+  try {
+    const res = await fetch('/admin/api/impor/ai', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({teks, gambarBase64, mime})});
+    const data = await res.json();
+    if (data.error) { hasilEl.innerHTML = '<div style="color:#f87171">Gagal: ' + data.error + '</div>'; showStatus('❌','Impor AI Gagal',data.error); return; }
+    const pratinjau = (data.pratinjau || []).map(c => '<div style="font-size:12px;color:#bfe3d8">• ' + (c.nama || '-') + ' | ' + c.id + ' | ' + (c.kode || '-') + '</div>').join('');
+    hasilEl.innerHTML = '<div style="color:#14b87a;font-weight:600">✅ Selesai: ' + data.baru + ' kontak baru, ' + data.dilewati + ' dilewati (total hasil AI: ' + data.total + ')</div>' + pratinjau;
+    showStatus('✅','Impor AI Sukses', data.baru + ' kontak baru ditambahkan');
+    loadKontak();
+  } catch (e) { hasilEl.innerHTML = '<div style="color:#f87171">Error: ' + e.message + '</div>'; showStatus('❌','Error',e.message); }
+}
+
 // ===== Peringatan Bahaya =====
 function gantiTemplateBahaya() {
   const id = document.getElementById('bahaya-template').value;
@@ -871,6 +901,25 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       <!-- TAB IMPOR CSV -->
       <div id="panel-impor" class="panel">
         <h3 style="margin:0 0 16px">Impor Kontak Massal (CSV)</h3>
+
+        <div style="background:#0a1f2e;border:1px solid #1e6b8c;border-radius:8px;padding:16px;margin-bottom:24px">
+          <h4 style="margin:0 0 8px;color:#38bdf8">🤖 Impor Cerdas dengan AI (teks / foto)</h4>
+          <p style="margin:0 0 12px;font-size:13px;color:#bfe3d8">
+            Tempel teks bebas (mis. daftar nama & nomor) atau unggah <strong>foto</strong> (tangkapan layar/daftar kontak). AI akan membaca & mengubahnya jadi kontak otomatis. Kategori dikenali otomatis bila disebut.
+          </p>
+          <div class="form-group">
+            <label>Teks Bebas (opsional jika pakai foto)</label>
+            <textarea id="ai-teks" class="textarea-rows" placeholder="Contoh:&#10;Ahmad 081234567890 Wali Santri&#10;Siti 081234567891 calon santri&#10;Ust. Fathur WA 628111222333"></textarea>
+          </div>
+          <div class="form-group">
+            <label>Foto (opsional jika pakai teks)</label>
+            <input type="file" id="ai-foto" accept="image/*">
+            <div id="ai-foto-info" style="font-size:12px;color:#bfe3d8;margin-top:4px"></div>
+          </div>
+          <button type="button" onclick="imporAI()">🤖 Proses dengan AI & Impor</button>
+          <div id="ai-hasil" style="margin-top:12px"></div>
+        </div>
+
         <div style="background:#08221d;border:1px solid #1f6b5c;border-radius:8px;padding:16px;margin-bottom:20px">
           <p style="margin:0 0 12px;font-size:13px;color:#bfe3d8">
             Format CSV: <code>nomor,nama,izin,kode,keterangan</code><br>
@@ -1271,6 +1320,23 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     try {
       res.json({ success: true, message: "Gunakan form impor jadwal di halaman" });
     } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ===== IMPOR KONTAK VIA AI (teks bebas / foto) =====
+  app.post("/admin/api/impor/ai", requireAdmin, async (req, res) => {
+    try {
+      const { teks = "", gambarBase64 = "", mime = "image/jpeg" } = req.body || {};
+      if (!teks.trim() && !gambarBase64) return res.status(400).json({ error: "Isi teks atau unggah foto dulu" });
+      await notifyProgress("Impor Kontak via AI", gambarBase64 ? "Membaca foto & mengekstrak kontak..." : "Membaca teks & mengekstrak kontak...");
+      const { ekstrakKontak } = await import("./ai.js");
+      const hasil = await ekstrakKontak({ teks, gambarBase64, mime });
+      const { baru, dilewati } = db.imporKontakArray(hasil);
+      await notifyDashboard("Impor Kontak via AI", "sukses", `${baru} kontak baru, ${dilewati} dilewati (dari ${hasil.length} hasil AI)`);
+      res.json({ success: true, baru, dilewati, total: hasil.length, pratinjau: hasil.slice(0, 20) });
+    } catch (e) {
+      await notifyDashboard("Impor Kontak via AI", "gagal", e.message);
       res.status(500).json({ error: e.message });
     }
   });

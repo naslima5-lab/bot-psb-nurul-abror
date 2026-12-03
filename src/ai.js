@@ -6,6 +6,8 @@ const MODEL = process.env.GROQ_MODEL || "qwen/qwen3.8-27b";
 // otomatis pindah ke model cadangan dan TETAP di sana sampai program dijalankan ulang,
 // supaya tidak ada permintaan gagal berulang-ulang.
 const MODEL_CADANGAN = process.env.GROQ_MODEL_CADANGAN || "qwen/qwen3.8-27b";
+// Model vision (bisa membaca gambar/foto) untuk impor kontak dari foto.
+const MODEL_VISION = process.env.GROQ_VISION_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct";
 const SUHU = Number(process.env.GROQ_TEMPERATURE || 0.75);
 const REASONING = process.env.GROQ_REASONING || "low";
 const MAX_PESAN = 12; // riwayat dipendekkan agar hemat kuota token
@@ -379,12 +381,12 @@ const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
 // langsung memakai model cadangan (tidak mengulang kesalahan yang sama).
 let modelAktif = MODEL;
 
-async function panggilGroqSekali(systemPrompt, messages, maxTokens) {
+async function panggilGroqSekali(systemPrompt, messages, maxTokens, modelOverride) {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) throw new Error("GROQ_API_KEY belum diisi di file .env");
 
   const body = {
-    model: modelAktif,
+    model: modelOverride || modelAktif,
     max_tokens: maxTokens,
     temperature: SUHU,
     messages: [{ role: "system", content: systemPrompt }, ...messages],
@@ -467,10 +469,10 @@ async function panggilGroqSekali(systemPrompt, messages, maxTokens) {
 // Permintaan dikirim satu per satu. Kalau 5 orang bertanya serentak, bot tidak
 // menghantam kuota Groq sekaligus, melainkan menjawab bergiliran.
 let antrean = Promise.resolve();
-function panggilGroq(systemPrompt, messages, maxTokens) {
+function panggilGroq(systemPrompt, messages, maxTokens, modelOverride) {
   const jalan = antrean.then(
-    () => panggilGroqSekali(systemPrompt, messages, maxTokens),
-    () => panggilGroqSekali(systemPrompt, messages, maxTokens)
+    () => panggilGroqSekali(systemPrompt, messages, maxTokens, modelOverride),
+    () => panggilGroqSekali(systemPrompt, messages, maxTokens, modelOverride)
   );
   antrean = jalan.catch(() => {});
   return jalan;
@@ -595,4 +597,54 @@ ATURAN WAJIB:
       "Assalamu'alaikum warahmatullahi wabarakatuh. "
     )
     .trim();
+}
+
+// ---------------------------------------------------------------- impor kontak via AI
+// Membaca teks bebas atau foto (gambar base64) lalu mengeluarkan array kontak JSON.
+// Kategori valid: CALON_SANTRI, WALI_SANTRI, GURU, ALUMNI, DONATUR (boleh kosong).
+export async function ekstrakKontak({ teks = "", gambarBase64 = "", mime = "image/jpeg" } = {}) {
+  const systemPrompt = `Anda adalah mesin ekstraksi data kontak untuk sebuah pondok pesantren. Tugas Anda membaca teks atau FOTO (mis. tangkapan layar/ daftar kontak) dan mengeluarkan DAFTAR KONTAK dalam format JSON.
+
+Keluarkan HANYA JSON array valid, tanpa penjelasan, tanpa markdown. Setiap elemen:
+{"channel":"whatsapp|telegram","id":"nomor/ID","nama":"Nama","kode":"KATEGORI","keterangan":"catatan singkat"}
+
+Aturan:
+- "channel": "whatsapp" bila nomor HP, "telegram" bila ID telegram. Default whatsapp.
+- "id": normalkan nomor ke format internasional tanpa tanda +/spasi/strip, diawali 62 (contoh 08123456789 -> 628123456789). Untuk telegram pakai ID apa adanya.
+- "nama": nama orang bila ada, boleh kosong "".
+- "kode": salah satu dari CALON_SANTRI, WALI_SANTRI, GURU, ALUMNI, DONATUR. Bila tidak jelas, kosongkan "".
+- "keterangan": info tambahan singkat (mis. "Iuran SPP Januari"), boleh kosong.
+- Abaikan baris yang bukan kontak. Jika tidak ada kontak, keluarkan [].
+- Jangan mengarang nomor yang tidak ada di sumber.`;
+
+  const konten = gambarBase64
+    ? [
+        { type: "text", text: teks || "Ekstrak semua kontak dari gambar ini." },
+        { type: "image_url", image_url: { url: `data:${mime};base64,${gambarBase64}` } },
+      ]
+    : (teks || "");
+
+  const mentah = await panggilGroq(systemPrompt, [{ role: "user", content: konten }], 1200, gambarBase64 ? MODEL_VISION : undefined);
+
+  // Ambil bagian JSON dari jawaban (kadang model membungkus dengan ```json ... ```).
+  let bersih = mentah.trim().replace(/^```(?:json)?/i, "").replace(/```$/,"").trim();
+  const mulai = bersih.indexOf("[");
+  const akhir = bersih.lastIndexOf("]");
+  if (mulai !== -1 && akhir !== -1) bersih = bersih.slice(mulai, akhir + 1);
+  let arr;
+  try {
+    arr = JSON.parse(bersih);
+  } catch {
+    throw new Error("AI tidak mengembalikan JSON yang valid");
+  }
+  if (!Array.isArray(arr)) throw new Error("Format hasil AI bukan array");
+  return arr
+    .filter((c) => c && (c.id || c.nomor))
+    .map((c) => ({
+      channel: (c.channel || "whatsapp").toLowerCase().includes("telegram") ? "telegram" : "whatsapp",
+      id: String(c.id || c.nomor || "").trim(),
+      nama: String(c.nama || "").trim(),
+      kode: String(c.kode || "").toUpperCase().trim(),
+      keterangan: String(c.keterangan || "").trim(),
+    }));
 }

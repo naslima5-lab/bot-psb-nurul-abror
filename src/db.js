@@ -228,6 +228,38 @@ export function imporCsvManual(teks) {
 const KATA_STOP = ["berhenti", "stop", "unsubscribe", "jangan kirim lagi", "stop info"];
 const KATA_MULAI = ["lanjut", "mulai", "subscribe", "lanjutkan info"];
 
+// Impor array kontak (mis. hasil ekstraksi AI). Mengembalikan { baru, dilewati }.
+export function imporKontakArray(items) {
+  let baru = 0;
+  let dilewati = 0;
+  for (const it of (items || [])) {
+    let channel = (it.channel || "whatsapp").toLowerCase().includes("telegram") ? "telegram" : "whatsapp";
+    let id = String(it.id || it.nomor || "").replace(/\D/g, "");
+    if (channel === "whatsapp") {
+      if (id.startsWith("0")) id = "62" + id.slice(1);
+      if (!id.startsWith("62")) id = "62" + id;
+      if (id.length < 10) { dilewati++; continue; }
+    } else {
+      id = String(it.id || it.nomor || "").trim();
+      if (!id) { dilewati++; continue; }
+    }
+    const k = kunci(channel, id);
+    if (data[k]) { dilewati++; continue; }
+    const kodeBersih = String(it.kode || "").toUpperCase().trim();
+    data[k] = {
+      channel, id, nama: String(it.nama || "").trim(),
+      izin: true, berhenti: false,
+      sumber: "impor-ai", dibuat: Date.now(), terakhirMasuk: 0, terakhirFollowup: 0,
+      jumlahFollowup: 0, tanpaBalasan: 0, riwayatKirim: [], lead: {},
+      kode: KATEGORI_VALID.includes(kodeBersih) ? kodeBersih : "",
+      keterangan: String(it.keterangan || "").trim(),
+    };
+    baru++;
+  }
+  if (baru) simpan();
+  return { baru, dilewati };
+}
+
 export function deteksiPerintah(teks) {
   const t = teks.trim().toLowerCase();
   if (KATA_STOP.includes(t)) return "stop";
