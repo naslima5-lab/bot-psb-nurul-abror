@@ -1079,7 +1079,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px">
           <h3 style="margin:0">Daftar Kontak</h3>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <input type="text" id="cari-kontak" placeholder="Cari nama (min 2 huruf, awal/akhir)" oninput="debounceCari()" style="padding:6px;min-width:220px">
+            <input type="text" id="cari-kontak" placeholder="Cari nama (min 2 huruf, awal/akhir, peka B/k)" oninput="debounceCari()" style="padding:6px;min-width:220px">
             <select id="filter-kategori" onchange="loadKontak()" style="padding:6px">
               <option value="">Semua Kategori</option>
               <option value="WALI_SANTRI">WALI_SANTRI</option>
@@ -1325,10 +1325,10 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     let data = db.semua();
     if (channel) data = data.filter(c => c.channel === channel);
     if (kode) data = data.filter(c => c.kode === kode);
-    const s = String(q || "").trim().toLowerCase();
+    const s = String(q || "").trim();
     if (s.length >= 2) {
       data = data.filter(c => {
-        const n = (c.nama || "").toLowerCase();
+        const n = c.nama || "";
         return n.startsWith(s) || n.endsWith(s);
       });
     }
