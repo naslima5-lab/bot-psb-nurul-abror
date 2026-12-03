@@ -1,0 +1,29 @@
+# Format CSV Jadwal Mengajar
+# Kolom: hari,jam,mataPelajaran,kelas,namaGuru,nomorWA,aktif
+# hari: Senin/Selasa/Rabu/Kamis/Jumat/Sabtu/Minggu
+# jam: format 24 jam HH:MM (contoh: 07:30, 13:00)
+# mataPelajaran: nama mata pelajaran/kitab
+# kelas: nama kelas (contoh: Kelas 1A, Kelas 2B)
+# namaGuru: nama guru pengajar
+# nomorWA: nomor WhatsApp guru format 62... (untuk reminder otomatis)
+# aktif: ya/tidak
+
+hari,jam,mataPelajaran,kelas,namaGuru,nomorWA,aktif
+Senin,07:30,Tahfidz 1 Juz,Kelas 1A,Ustadz Ahmad,628123456789,ya
+Senin,08:30,Kitab Kuning - Jurumiyah,Kelas 2A,Ustadzah Fatimah,628123456788,ya
+Senin,10:00,Bahasa Arab - Nahwu,Kelas 1B,Ustadz Khalid,628123456787,ya
+Selasa,07:30,Tahfidz 2 Juz,Kelas 1A,Ustadz Ahmad,628123456789,ya
+Selasa,08:30,Fiqih - Shalat,Kelas 2A,Ustadzah Fatimah,628123456788,ya
+Selasa,10:00,Bahasa Arab - Shorof,Kelas 1B,Ustadz Khalid,628123456787,ya
+Rabu,07:30,Tahfidz 3 Juz,Kelas 1A,Ustadz Ahmad,628123456789,ya
+Rabu,08:30,Hadits - Arba'in,Kelas 2A,Ustadzah Fatimah,628123456788,ya
+Rabu,10:00,Tauhid - Aqidah,Kelas 1B,Ustadz Khalid,628123456787,ya
+Kamis,07:30,Tahfidz Murajaah,Kelas 1A,Ustadz Ahmad,628123456789,ya
+Kamis,08:30,Akhlak - Tasawuf,Kelas 2A,Ustadzah Fatimah,628123456788,ya
+Kamis,10:00,Sejarah Islam,Kelas 1B,Ustadz Khalid,628123456787,ya
+Jumat,07:30,Tahfidz Evaluasi Mingguan,Kelas 1A,Ustadz Ahmad,628123456789,ya
+Jumat,08:30,Khutbah & Amaliyah,Jum'at Berkah,Ustadzah Fatimah,628123456788,ya
+Jumat,10:00,Mutaaba'ah & Murojaah,Kelas 1B,Ustadz Khalid,628123456787,ya
+Sabtu,08:00,Ekskul - Voli/Futsal,Lapangan,Ustadz Ahmad,628123456789,ya
+Sabtu,10:00,Ekskul - Hadroh/Band,Aula,Ustadzah Fatimah,628123456788,ya
+Minggu,08:00,Kegiatan Rutin Mingguan,Seragam,Ustadz Khalid,628123456787,ya

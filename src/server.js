@@ -378,18 +378,47 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
               <label>File CSV</label>
               <input type="file" name="csv" accept=".csv" required>
             </div>
-            <button type="submit">Impor</button>
+            <button type="submit">Impor Kontak</button>
           </form>
           <div id="hasil-impor" style="margin-top:16px"></div>
         </div>
-        <h4 style="margin:16px 0 8px">Atau Paste CSV Langsung:</h4>
+        <h4 style="margin:16px 0 8px">Atau Paste CSV Kontak Langsung:</h4>
         <form id="form-impor-teks">
           <div class="form-group">
             <textarea name="csvTeks" class="textarea-rows" placeholder="nomor,nama,izin,kode,keterangan&#10;628123456789,Budi,ya,WALI_SANTRI,Iuran SPP Januari&#10;628123456788,Siti,ya,CALON_SANTRI,"></textarea>
           </div>
-          <button type="submit">Impor dari Teks</button>
+          <button type="submit">Impor Kontak dari Teks</button>
         </form>
         <div id="hasil-impor-teks" style="margin-top:16px"></div>
+
+        <hr style="margin:24px 0;border-color:#1f6b5c">
+        
+        <h3 style="margin:0 0 16px">Impor Jadwal Mengajar (CSV)</h3>
+        <div style="background:#08221d;border:1px solid #1f6b5c;border-radius:8px;padding:16px;margin-bottom:20px">
+          <p style="margin:0 0 12px;font-size:13px;color:#bfe3d8">
+            Format CSV: <code>hari,jam,mataPelajaran,kelas,namaGuru,nomorWA,aktif</code><br>
+            <strong>hari:</strong> Senin/Selasa/Rabu/Kamis/Jumat/Sabtu/Minggu<br>
+            <strong>jam:</strong> HH:MM (24 jam, contoh: 07:30)<br>
+            <strong>nomorWA:</strong> format 62... (untuk reminder otomatis ke guru)<br>
+            <strong>aktif:</strong> ya/tidak
+          </p>
+          <form id="form-impor-jadwal" enctype="multipart/form-data">
+            <div class="form-group">
+              <label>File CSV Jadwal</label>
+              <input type="file" name="csv" accept=".csv" required>
+            </div>
+            <button type="submit">Impor Jadwal</button>
+          </form>
+          <div id="hasil-impor-jadwal" style="margin-top:16px"></div>
+        </div>
+        <h4 style="margin:16px 0 8px">Atau Paste CSV Jadwal Langsung:</h4>
+        <form id="form-impor-jadwal-teks">
+          <div class="form-group">
+            <textarea name="csvTeks" class="textarea-rows" placeholder="hari,jam,mataPelajaran,kelas,namaGuru,nomorWA,aktif&#10;Senin,07:30,Tahfidz 1 Juz,Kelas 1A,Ustadz Ahmad,628123456789,ya&#10;Selasa,08:00,Kitab Kuning,Kelas 2A,Ustadzah Fatimah,628123456788,ya"></textarea>
+          </div>
+          <button type="submit">Impor Jadwal dari Teks</button>
+        </form>
+        <div id="hasil-impor-jadwal-teks" style="margin-top:16px"></div>
       </div>
     `));
   });
@@ -624,6 +653,24 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       const { csvTeks } = req.body;
       const count = db.imporCsvManual(csvTeks);
       res.json({ success: true, imported: count });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post("/admin/api/impor/jadwal-teks", requireAdmin, (req, res) => {
+    try {
+      const { csvTeks } = req.body;
+      const count = db.imporJadwalCsvManual(csvTeks);
+      res.json({ success: true, imported: count });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post("/admin/api/impor/jadwal-file", requireAdmin, (req, res) => {
+    try {
+      res.json({ success: true, message: "Gunakan form impor jadwal di halaman" });
     } catch (e) {
       res.status(500).json({ error: e.message });
     }
