@@ -1409,6 +1409,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       };
       db.ubah(channel, id, item);
       await notifyDashboard("Tambah/Edit Kontak", "sukses", `${nama || id} (${kode || "tanpa kategori"})`);
+      await cadangSekarang();
       res.json({ success: true, data: item, notif: "Kontak tersimpan, notifikasi terkirim" });
     } catch (e) {
       await notifyDashboard("Tambah/Edit Kontak", "gagal", e.message);
@@ -1422,6 +1423,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       if (!channel || !id) return res.status(400).json({ error: "channel dan id wajib diisi" });
       db.ubah(channel, id, { berhenti: true, izin: false });
       await notifyDashboard("Nonaktifkan Kontak", "sukses", `${channel}:${id}`);
+      await cadangSekarang();
       res.json({ success: true });
     } catch (e) {
       await notifyDashboard("Nonaktifkan Kontak", "gagal", e.message);
@@ -1437,6 +1439,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     try {
       const item = db.tagihanSimpan(req.body);
       await notifyDashboard("Buat Tagihan/Pengumuman", "sukses", item.judul || item.id);
+      await cadangSekarang();
       res.json({ success: true, data: item });
     } catch (e) {
       await notifyDashboard("Buat Tagihan/Pengumuman", "gagal", e.message);
@@ -1448,6 +1451,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     try {
       db.tagihanHapus(req.body.id);
       await notifyDashboard("Hapus Tagihan/Pengumuman", "sukses", req.body.id);
+      await cadangSekarang();
       res.json({ success: true });
     } catch (e) {
       await notifyDashboard("Hapus Tagihan/Pengumuman", "gagal", e.message);
@@ -1486,6 +1490,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     try {
       const item = db.jadwalSimpan(req.body);
       await notifyDashboard("Tambah/Edit Jadwal", "sukses", `${item.hari} ${item.jam} - ${item.namaGuru || item.mataPelajaran || item.id}`);
+      await cadangSekarang();
       res.json({ success: true, data: item });
     } catch (e) {
       await notifyDashboard("Tambah/Edit Jadwal", "gagal", e.message);
@@ -1497,6 +1502,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     try {
       db.jadwalHapus(req.body.id);
       await notifyDashboard("Hapus Jadwal", "sukses", req.body.id);
+      await cadangSekarang();
       res.json({ success: true });
     } catch (e) {
       await notifyDashboard("Hapus Jadwal", "gagal", e.message);
@@ -1512,6 +1518,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     try {
       const item = db.kirimTerjadwalSimpan(req.body);
       await notifyDashboard("Buat Pengiriman Terjadwal", "sukses", `${item.judul} @ ${item.waktu || "-"}`);
+      await cadangSekarang();
       res.json({ success: true, data: item });
     } catch (e) {
       await notifyDashboard("Buat Pengiriman Terjadwal", "gagal", e.message);
@@ -1523,6 +1530,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     try {
       db.kirimTerjadwalHapus(req.body.id);
       await notifyDashboard("Hapus Pengiriman Terjadwal", "sukses", req.body.id);
+      await cadangSekarang();
       res.json({ success: true });
     } catch (e) {
       await notifyDashboard("Hapus Pengiriman Terjadwal", "gagal", e.message);
