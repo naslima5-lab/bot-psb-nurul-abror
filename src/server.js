@@ -216,7 +216,9 @@ async function loadKirim() {
   const tbody = document.querySelector('#tabel-kirim tbody');
   tbody.innerHTML = data.map(k => \`
     <tr>
-      <td>\${k.judul}</td><td>\${k.target || '-'}</td><td>\${k.waktu || '-'}</td>
+      <td>\${k.judul}</td>
+      <td>\${k.target === 'grup' ? ('👥 ' + (k.grupIds?.length || 0) + ' grup') : (k.targetKode || k.target || '-')}</td>
+      <td>\${k.waktu || '-'}</td>
       <td>\${k.brosur || '-'}</td><td>\${k.aktif ? '✅' : '❌'}</td>
       <td>
         <button onclick="eksekusiKirim('\${k.id}')">Kirim</button>
@@ -231,11 +233,11 @@ async function loadGrup() {
   const tbody = document.querySelector('#tabel-grup tbody');
   const status = document.getElementById('grup-status');
   if (data.error) { status.textContent = data.error; return; }
-  status.textContent = data.groups.length + ' grup ditemukan';
+  status.textContent = data.groups.length + ' grup ditemukan (centang untuk dipakai di pengiriman)';
   tbody.innerHTML = data.groups.map(g => \`
     <tr>
-      <td>\${g.subject}</td><td>\${g.id}</td><td>\${g.participants}</td><td>-</td>
-      <td><button onclick="pilihGrup('\${g.id}', '\${g.subject}')">Pilih</button></td>
+      <td><input type="checkbox" class="grup-cb" value="\${g.id}" data-subject="\${g.subject}"></td>
+      <td>\${g.subject}</td><td>\${g.id}</td><td>\${g.participants}</td>
     </tr>\`).join('');
 }
 
@@ -345,11 +347,19 @@ function bukaModalTambahKirim() {
       <div class="modal-header"><h3>Buat Pengiriman Terjadwal</h3><button class="btn-close" onclick="this.closest('.modal').remove()">×</button></div>
       <form id="form-tambah-kirim">
         <div class="form-group"><label>Judul</label><input name="judul" required placeholder="Broadcast Buka Puasa"></div>
-        <div class="form-group"><label>Target</label><select name="target"><option value="kontak">Kontak (pilih kode)</option><option value="grup">Grup WA</option></select></div>
-        <div class="form-group"><label>Kode Target (jika kontak)</label><select name="targetKode">
+        <div class="form-group"><label>Target</label><select name="target" id="kirim-target"><option value="kontak">Kontak (pilih kode)</option><option value="grup">Grup WA (pilih grup)</option></select></div>
+        <div class="form-group" id="kirim-kode-wrap"><label>Kode Target (jika kontak)</label><select name="targetKode">
           <option value="WALI_SANTRI">WALI_SANTRI</option><option value="GURU">GURU</option>
           <option value="CALON_SANTRI">CALON_SANTRI</option><option value="ALUMNI">ALUMNI</option><option value="DONATUR">DONATUR</option>
         </select></div>
+        <div class="form-group" id="kirim-grup-wrap" style="display:none">
+          <label>Grup Tujuan (centang grup yang akan dikirimi — tidak semua grup)</label>
+          <div style="margin-bottom:8px"><button type="button" class="secondary" onclick="muatGrupKeModal()">🔄 Muat Ulang Daftar Grup</button></div>
+          <div id="kirim-grup-list" style="max-height:220px;overflow-y:auto;border:1px solid #1f6b5c;border-radius:8px;padding:8px;background:#061a16">
+            <div style="color:#bfe3d8;font-size:13px">Klik "Muat Ulang Daftar Grup" untuk mengambil grup dari WhatsApp.</div>
+          </div>
+          <div id="kirim-grup-info" style="margin-top:8px;font-size:12px;color:#bfe3d8"></div>
+        </div>
         <div class="form-group"><label>Waktu (ISO)</label><input name="waktu" required placeholder="2025-03-15T18:30:00+07:00"></div>
         <div class="form-group"><label>Isi Pesan</label><textarea name="isi" class="textarea-rows" required placeholder="Assalamu'alaikum {nama},..."></textarea></div>
         <div class="form-group"><label>Brosur Lampiran</label><select name="brosur"><option value="">Tidak ada</option><option value="umum">Brosur Umum</option><option value="biaya">Brosur Biaya</option></select></div>
@@ -359,15 +369,50 @@ function bukaModalTambahKirim() {
       </form>
     </div>\`;
   document.body.appendChild(modal);
+  const targetSel = modal.querySelector('#kirim-target');
+  const kodeWrap = modal.querySelector('#kirim-kode-wrap');
+  const grupWrap = modal.querySelector('#kirim-grup-wrap');
+  targetSel.addEventListener('change', () => {
+    if (targetSel.value === 'grup') { grupWrap.style.display = 'block'; kodeWrap.style.display = 'none'; muatGrupKeModal(); }
+    else { grupWrap.style.display = 'none'; kodeWrap.style.display = 'block'; }
+  });
   modal.querySelector('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
     const body = Object.fromEntries(fd);
     body.aktif = fd.has('aktif');
+    if (body.target === 'grup') {
+      const ids = [...modal.querySelectorAll('#kirim-grup-list input[type=checkbox]:checked')].map(cb => cb.value);
+      if (!ids.length) { showStatus('❌', 'Belum Ada Grup Dipilih', 'Centang minimal satu grup tujuan'); return; }
+      body.grupIds = ids;
+      body.targetKode = '';
+    }
     const res = await fetch('/admin/api/kirim', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-    if (res.ok) { modal.remove(); loadKirim(); alert('Pengiriman tersimpan'); }
-    else { const err = await res.json(); alert('Error: ' + err.error); }
+    if (res.ok) { modal.remove(); loadKirim(); showStatus('✅', 'Pengiriman Tersimpan', body.target === 'grup' ? (body.grupIds.length + ' grup terpilih') : ('Target kode ' + body.targetKode)); }
+    else { const err = await res.json(); showStatus('❌', 'Gagal Menyimpan', err.error); }
   });
+}
+
+async function muatGrupKeModal() {
+  const list = document.getElementById('kirim-grup-list');
+  const info = document.getElementById('kirim-grup-info');
+  if (!list) return;
+  list.innerHTML = '<div style="color:#bfe3d8;font-size:13px">⏳ Mengambil daftar grup...</div>';
+  try {
+    const res = await fetch('/admin/api/grup/refresh', {method:'POST'});
+    const data = await res.json();
+    if (data.error) { list.innerHTML = '<div style="color:#f87171;font-size:13px">' + data.error + '</div>'; return; }
+    if (!data.groups.length) { list.innerHTML = '<div style="color:#bfe3d8;font-size:13px">Tidak ada grup. Pastikan WhatsApp tersambung.</div>'; return; }
+    list.innerHTML = data.groups.map(g => \`
+      <label style="display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid #123;cursor:pointer">
+        <input type="checkbox" value="\${g.id}">
+        <span style="flex:1">\${g.subject}</span>
+        <span style="color:#14b87a;font-size:12px">\${g.participants} anggota</span>
+      </label>\`).join('');
+    info.textContent = data.groups.length + ' grup tersedia. Centang hanya yang perlu dikirimi.';
+  } catch (e) {
+    list.innerHTML = '<div style="color:#f87171;font-size:13px">Gagal: ' + e.message + '</div>';
+  }
 }
 
 // Action functions
@@ -687,7 +732,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         </div>
         <div style="overflow-x:auto">
           <table id="tabel-grup">
-            <thead><tr><th>Nama Grup</th><th>ID Grup</th><th>Jumlah Anggota</th><th>Dikirim</th><th>Aksi</th></tr></thead>
+            <thead><tr><th>Pilih</th><th>Nama Grup</th><th>ID Grup</th><th>Jumlah Anggota</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
