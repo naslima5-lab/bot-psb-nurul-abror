@@ -138,6 +138,17 @@ const halamanAdmin = (judul, isi) => `<!doctype html>
   .log-success{color:#2ecc71}
   .log-warn{color:#f39c12}
   .log-error{color:#e74c3c}
+  #toast-wrap{position:fixed;top:16px;right:16px;z-index:9999;display:flex;flex-direction:column;gap:10px;max-width:340px;pointer-events:none}
+  .toast{pointer-events:auto;display:flex;align-items:flex-start;gap:10px;background:#0b2b24;border:1px solid #1f6b5c;border-left:4px solid #14b87a;border-radius:10px;padding:12px 14px;color:#eafff7;box-shadow:0 8px 28px rgba(0,0,0,.45);animation:toastIn .28s ease;font-size:13px}
+  .toast.err{border-left-color:#e74c3c}
+  .toast.warn{border-left-color:#f39c12}
+  .toast.info{border-left-color:#3498db}
+  .toast .t-ic{font-size:18px;line-height:1.2}
+  .toast .t-tt{font-weight:700;margin-bottom:2px}
+  .toast .t-dt{font-size:12px;color:#bfe3d8;word-break:break-word}
+  .toast.hide{animation:toastOut .25s ease forwards}
+  @keyframes toastIn{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:translateX(0)}}
+  @keyframes toastOut{to{opacity:0;transform:translateX(40px)}}
 </style>
 <script>
 // Tab switching
@@ -150,14 +161,32 @@ function showTab(tabName) {
 }
 
 // Status bar
+function toast(icon, title, detail, type) {
+  const wrap = document.getElementById('toast-wrap');
+  if (!wrap) return;
+  const t = type || (icon === '❌' ? 'err' : icon === '⚠️' ? 'warn' : icon === 'ℹ️' ? 'info' : 'ok');
+  const el = document.createElement('div');
+  el.className = 'toast ' + t;
+  el.innerHTML = '<span class="t-ic">' + icon + '</span><div><div class="t-tt"></div><div class="t-dt"></div></div>';
+  el.querySelector('.t-tt').textContent = title || '';
+  el.querySelector('.t-dt').textContent = detail || '';
+  wrap.appendChild(el);
+  const hapus = () => { el.classList.add('hide'); setTimeout(() => el.remove(), 260); };
+  const timer = setTimeout(hapus, 4500);
+  el.addEventListener('click', () => { clearTimeout(timer); hapus(); });
+  while (wrap.children.length > 5) wrap.firstChild.remove();
+}
 function showStatus(icon, title, detail) {
   const bar = document.getElementById('status-bar');
   document.getElementById('status-icon').textContent = icon;
   document.getElementById('status-title').textContent = title;
   document.getElementById('status-detail').textContent = detail;
   bar.style.display = 'block';
+  toast(icon, title, detail);
   setTimeout(() => { bar.style.display = 'none'; }, 10000);
 }
+window.addEventListener('error', (e) => { toast('❌', 'Terjadi Kesalahan', e.message || 'Error tidak diketahui', 'err'); });
+window.addEventListener('unhandledrejection', (e) => { toast('❌', 'Aksi Gagal', (e.reason && e.reason.message) || String(e.reason) || 'Gagal memproses permintaan', 'err'); });
 
 function loadTabData(tabName) {
   if (tabName === 'kontak') loadKontak();
@@ -1101,6 +1130,9 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
           <button onclick="document.getElementById('status-bar').style.display='none'" style="margin-left:auto;background:none;border:none;color:#bfe3d8;cursor:pointer">×</button>
         </div>
       </div>
+
+      <!-- TOAST NOTIFIKASI -->
+      <div id="toast-wrap"></div>
 
       <!-- TAB KONTAK -->
       <div id="panel-kontak" class="panel active">
