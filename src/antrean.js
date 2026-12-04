@@ -14,6 +14,16 @@ const ISTIRAHAT = 15 * 60e3;  // istirahat 15 menit
 
 const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Notifikasi ke admin (Telegram). Nama + nomor disertakan agar jelas.
+async function notifAdmin(teks) {
+  try {
+    const { notifyAdmin } = await import("./telegram.js");
+    await notifyAdmin(teks);
+  } catch (e) {
+    console.error("[antrian-notif]", e.message);
+  }
+}
+
 function baca() {
   try { return JSON.parse(fs.readFileSync(FILE, "utf8")); } catch { return []; }
 }
@@ -69,23 +79,62 @@ export async function prosesAntrean() {
 
     let hitung = 0;
     for (const j of pending) {
+      let ok = false;
+      let gagalMsg = "";
+      let dihapus = false;
       try {
         if (j.channel === "grup") {
           if (!sock) throw new Error("WhatsApp belum tersambung");
           await sock.sendPresenceUpdate("composing", j.id);
           await tidur(2000 + Math.random() * 3000);
           await sock.sendMessage(j.id, { text: j.pesan });
+          ok = true;
         } else if (j.channel === "whatsapp") {
-          if (sock) { await sock.sendPresenceUpdate("composing", `${j.id}@s.whatsapp.net`); await tidur(2000 + Math.random() * 3000); }
-          await kirimWAGratis(j.id, j.pesan);
+          if (!sock) throw new Error("WhatsApp belum tersambung");
+          // Cek apakah nomor terdaftar di WhatsApp (centang 1 / tidak aktif -> hapus).
+          let aktif = true;
+          try {
+            const r = await sock.onWhatsApp(j.id);
+            const first = Array.isArray(r) ? r[0] : r;
+            aktif = !!first?.exists;
+          } catch { aktif = true; }
+          if (!aktif) {
+            gagalMsg = "Nomor tidak aktif di WhatsApp";
+            dihapus = true;
+          } else {
+            await sock.sendPresenceUpdate("composing", `${j.id}@s.whatsapp.net`);
+            await tidur(2000 + Math.random() * 3000);
+            await kirimWAGratis(j.id, j.pesan);
+            ok = true;
+          }
         } else {
           await kirimTelegram(j.id, j.pesan);
+          ok = true;
         }
+      } catch (e) {
+        gagalMsg = e.message || "Gagal mengirim";
+      }
+
+      if (ok) {
         j.status = "selesai";
         j.dikirim = Date.now();
-      } catch (e) {
+        j.error = "";
+        if (j.channel === "grup") {
+          await notifAdmin(`✅ *Terkirim ke Grup (✓✓)*\nGrup: ${j.nama || j.id}`);
+        } else if (j.channel === "whatsapp") {
+          await notifAdmin(`✅ *Terkirim (✓✓)*\nNama: ${j.nama || "-"}\nNomor: ${j.id}`);
+        } else {
+          await notifAdmin(`✅ *Terkirim (Telegram)*\nNama: ${j.nama || "-"}\nID: ${j.id}`);
+        }
+      } else {
         j.status = "gagal";
-        j.error = e.message;
+        j.error = gagalMsg;
+        if (dihapus) {
+          try { const db = await import("./db.js"); db.hapusKontak(j.channel, j.id); } catch {}
+          await notifAdmin(`❌ *Nomor Tidak Aktif — Dihapus dari Daftar*\nNama: ${j.nama || "-"}\nNomor: ${j.id}\nInfo: tidak terdaftar di WhatsApp, otomatis dihapus.`);
+        } else {
+          await notifAdmin(`❌ *Gagal Kirim*\nNama: ${j.nama || "-"}\nTujuan: ${j.id}\nError: ${gagalMsg}`);
+        }
       }
       simpan(q);
       hitung++;

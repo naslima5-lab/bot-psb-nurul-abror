@@ -139,6 +139,15 @@ export function ubah(ch, id, patch) {
   simpan();
 }
 
+// Hapus permanen kontak dari daftar (dipakai saat nomor tidak aktif di WhatsApp).
+export function hapusKontak(ch, id) {
+  const k = kunci(ch, id);
+  if (!data[k]) return false;
+  delete data[k];
+  simpan();
+  return true;
+}
+
 // Jadwal Mengajar Functions
 export function jadwalSemua() { return Object.values(jadwalData); }
 export function jadwalAmbil(id) { return jadwalData[id]; }
