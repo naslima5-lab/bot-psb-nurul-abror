@@ -9,21 +9,51 @@ import { DIR_DATA } from "./lokasi.js";
 
 const FILE = join(DIR_DATA, "antrean-kirim.json");
 const FILE_STAT = join(DIR_DATA, "stat-kirim.json");
-const JEDA = 30_000;          // 30 detik antar pesan
+
+// ===== Pengaturan jadwal aman (anti-ban) =====
+const JAM_MULAI = Number(process.env.JAM_KIRIM_MULAI || 7);      // jam mulai (WIB)
+const JAM_SELESAI = Number(process.env.JAM_KIRIM_SELESAI || 21); // jam berhenti (WIB)
+const MAKS_HARIAN = Number(process.env.MAKS_KIRIM_HARIAN || 80); // batas pesan/hari
+const JEDA_MIN = Number(process.env.JEDA_MIN_MS || 45_000);      // jeda min antar pesan
+const JEDA_MAX = Number(process.env.JEDA_MAX_MS || 90_000);      // jeda max antar pesan
 const PER_BERGILIR = 15;      // tiap 15 pesan
 const ISTIRAHAT = 15 * 60e3;  // istirahat 15 menit
+const JEDA = JEDA_MIN;        // interval fallback
 
 const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
+const jedaAcak = () => JEDA_MIN + Math.floor(Math.random() * Math.max(1, JEDA_MAX - JEDA_MIN));
+
+// Waktu WIB (UTC+7) -> { jam, tanggal (YYYY-MM-DD) }.
+function waktuWIB() {
+  const w = new Date(Date.now() + 7 * 3600e3);
+  return { jam: w.getUTCHours(), tanggal: w.toISOString().slice(0, 10) };
+}
 
 // Counter kumulatif total pesan terkirim (permanen, tak ikut dibatalkan).
 function bacaStat() {
-  try { return JSON.parse(fs.readFileSync(FILE_STAT, "utf8")); } catch { return { terkirim: 0 }; }
+  try { return JSON.parse(fs.readFileSync(FILE_STAT, "utf8")); } catch { return { terkirim: 0, tanggal: "", hariIni: 0 }; }
+}
+function simpanStat(s) {
+  fs.mkdirSync(DIR_DATA, { recursive: true });
+  fs.writeFileSync(FILE_STAT, JSON.stringify(s, null, 2));
 }
 function tambahStat(n = 1) {
   const s = bacaStat();
+  const { tanggal } = waktuWIB();
+  if (s.tanggal !== tanggal) { s.tanggal = tanggal; s.hariIni = 0; }
   s.terkirim = (s.terkirim || 0) + n;
-  fs.mkdirSync(DIR_DATA, { recursive: true });
-  fs.writeFileSync(FILE_STAT, JSON.stringify(s, null, 2));
+  s.hariIni = (s.hariIni || 0) + n;
+  simpanStat(s);
+}
+
+// Apakah boleh mengirim sekarang (jam & batas harian)?
+function bolehKirim() {
+  const { jam, tanggal } = waktuWIB();
+  if (jam < JAM_MULAI || jam >= JAM_SELESAI) return false;
+  const s = bacaStat();
+  if (s.tanggal !== tanggal) { s.tanggal = tanggal; s.hariIni = 0; simpanStat(s); }
+  if ((s.hariIni || 0) >= MAKS_HARIAN) return false;
+  return true;
 }
 
 // Normalisasi nomor ke format internasional (0812.. / 812.. -> 628..).
@@ -185,6 +215,12 @@ export async function prosesAntrean() {
     for (const j of q) if (j.status === "gagal" && isConnErr(j.error)) { j.status = "pending"; j.error = ""; }
     const pending = q.filter((j) => j.status === "pending");
     if (!pending.length) return;
+    if (!bolehKirim()) {
+      const { jam } = waktuWIB();
+      const s = bacaStat();
+      console.log(`[antrian] jeda jadwal aman (jam ${jam} WIB, hari ini ${s.hariIni || 0}/${MAKS_HARIAN}) — menunggu...`);
+      return;
+    }
 
     const wa = await import("./whatsapp-gratis.js");
     const { kirimTelegram } = await import("./telegram.js");
@@ -273,8 +309,9 @@ export async function prosesAntrean() {
         console.log(`[antrian] istirahat 15 menit setelah ${hitung} pesan`);
         await tidur(ISTIRAHAT);
       } else {
-        await tidur(JEDA);
+        await tidur(jedaAcak());
       }
+      if (!bolehKirim()) { console.log("[antrian] puncak jadwal aman tercapai — lanjut nanti."); break; }
     }
     console.log(`[antrian] batch selesai: ${hitung} pesan diproses`);
   } catch (e) {
