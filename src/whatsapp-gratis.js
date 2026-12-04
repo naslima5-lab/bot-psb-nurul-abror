@@ -158,24 +158,35 @@ const KETERANGAN_QR =
   "atau /tautkan untuk kode 8 digit.";
 
 // Dipakai penjadwal (followup.js) saat mode gratis aktif.
+// Mengembalikan array key pesan (untuk fitur tarik/recall).
 export async function kirimWAGratis(ke, isi) {
   if (!sock) throw new Error("WhatsApp gratis belum tersambung (belum scan QR)");
   const jid = String(ke).includes("@") ? String(ke) : `${jidKeNomor(ke)}@s.whatsapp.net`;
   const teks = rapikan(isi);
   const bagian = pecah(teks);
+  const keys = [];
   for (let i = 0; i < bagian.length; i++) {
     const isiBagian = i === bagian.length - 1 ? bagian[i] + FOOTER : bagian[i];
-    await kirimWA(jid, { text: isiBagian });
+    const hasil = await kirimWA(jid, { text: isiBagian });
+    if (hasil?.key) keys.push(hasil.key);
     if (i < bagian.length - 1) await tidur(800);
   }
-  return true;
+  return keys;
 }
 
-// Kirim ke grup (dipakai antrean). Pakai sock internal.
+// Kirim ke grup (dipakai antrean). Pakai sock internal. Mengembalikan key pesan.
 export async function kirimWAGrup(jid, isi) {
   if (!sock) throw new Error("WhatsApp belum tersambung");
   await sock.sendPresenceUpdate("composing", jid);
-  await kirimWA(jid, { text: rapikan(isi) });
+  const hasil = await kirimWA(jid, { text: rapikan(isi) });
+  return hasil?.key || null;
+}
+
+// Tarik pesan untuk semua (recall). key = { remoteJid, fromMe, id }.
+export async function tarikPesan(jid, key) {
+  if (!sock) throw new Error("WhatsApp belum tersambung");
+  if (!key?.id) throw new Error("Key pesan tidak valid");
+  await sock.sendMessage(jid, { delete: key });
   return true;
 }
 

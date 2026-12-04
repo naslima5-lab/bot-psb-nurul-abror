@@ -194,6 +194,7 @@ function loadTabData(tabName) {
   if (tabName === 'jadwal') loadJadwal();
   if (tabName === 'kirim') loadKirim();
   if (tabName === 'grup') loadGrup();
+  if (tabName === 'tarik') muatTarik();
 }
 
 // Load functions
@@ -390,6 +391,29 @@ async function pulihkanKontak() {
     const d = await r.json();
     showStatus(d.success ? '✅' : '❌', d.success ? 'Pulihkan Selesai' : 'Gagal', d.success ? (d.dipulihkan + ' kontak dikembalikan') : (d.error || ''));
     loadKontak();
+  } catch (e) { showStatus('❌', 'Error', e.message); }
+}
+async function muatTarik() {
+  const box = document.getElementById('daftar-tarik');
+  if (!box) return;
+  box.innerHTML = '<div style="color:#bfe3d8;font-size:13px">⏳ Memuat...</div>';
+  try {
+    const r = await fetch('/admin/api/tarik/list');
+    const d = await r.json();
+    if (!d.length) { box.innerHTML = '<div style="color:#2ecc71;font-size:13px">Belum ada pesan terkirim yang bisa ditarik.</div>'; return; }
+    box.innerHTML = d.map(x => \`<label style="display:flex;gap:8px;padding:6px;border-bottom:1px solid #123;cursor:pointer"><input type="checkbox" class="tarik-cb" value="\${x.idx}"><span style="flex:1;color:\${x.channel==='grup'?'#3498db':'inherit'}">\${x.nama || '-'}</span><span style="color:#14b87a;font-size:12px">\${x.jid}</span></label>\`).join('');
+  } catch (e) { box.innerHTML = '<div style="color:#f87171;font-size:13px">Gagal: ' + e.message + '</div>'; }
+}
+async function tarikSemua() {
+  const idxs = [...document.querySelectorAll('.tarik-cb:checked')].map(cb => Number(cb.value));
+  if (!idxs.length) { showStatus('❌', 'Belum Ada Pilihan', 'Centang minimal satu pesan (atau pilih semua dulu)'); return; }
+  if (!confirm('Tarik ' + idxs.length + ' pesan untuk semua + kirim ucapan maaf?')) return;
+  showStatus('⏳', 'Menyiapkan Tarik...', idxs.length + ' pesan akan ditarik bertahap');
+  try {
+    const r = await fetch('/admin/api/tarik', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({indices:idxs})});
+    const d = await r.json();
+    showStatus(d.success ? '✅' : '❌', d.success ? 'Pesan Masuk Antrian Tarik' : 'Gagal', d.success ? (d.ditambah + ' pesan akan ditarik bertahap + maaf') : (d.error || ''));
+    muatTarik();
   } catch (e) { showStatus('❌', 'Error', e.message); }
 }
 
@@ -1167,6 +1191,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         <button class="tab" onclick="showTab('grup')">👥 Grup WA</button>
         <button class="tab" onclick="showTab('impor')">📥 Impor CSV</button>
         <button class="tab" onclick="showTab('bahaya')">🚨 Peringatan Bahaya</button>
+        <button class="tab" onclick="showTab('tarik')">↩️ Tarik Pesan</button>
       </div>
 
       <!-- STATUS BAR -->
@@ -1446,6 +1471,21 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- PANEL TARIK PESAN -->
+      <div id="panel-tarik" class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+          <h3 style="margin:0">↩️ Tarik Pesan (Recall)</h3>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="secondary" onclick="muatTarik()">🔄 Muat Ulang</button>
+            <button type="button" class="danger" style="background:#b91c1c" onclick="tarikSemua()">↩️ Tarik Semua + Maaf</button>
+          </div>
+        </div>
+        <div style="padding:12px;background:#08221d;border:1px solid #1f6b5c;border-radius:8px;font-size:13px;color:#bfe3d8;margin-bottom:12px">
+          Pilih pesan yang salah lalu tarik. Pesan akan ditarik <strong>bertahap</strong> (jeda anti-spam) dan otomatis mengirim ucapan maaf sopan. Cocok untuk koreksi pesan keliru.
+        </div>
+        <div id="daftar-tarik" style="max-height:420px;overflow-y:auto;border:1px solid #1f6b5c;border-radius:8px;padding:8px;background:#061a16"></div>
       </div>
     `));
   });
@@ -1813,6 +1853,25 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
   app.get("/admin/api/antrean/gagal", requireAdmin, async (req, res) => {
     const { daftarGagal } = await import("./antrean.js");
     res.json(daftarGagal());
+  });
+
+  app.get("/admin/api/tarik/list", requireAdmin, async (req, res) => {
+    const { daftarTerkirim } = await import("./antrean.js");
+    res.json(daftarTerkirim());
+  });
+
+  app.post("/admin/api/tarik", requireAdmin, async (req, res) => {
+    try {
+      const { indices } = req.body || {};
+      const { tambahTarik, statusAntrean } = await import("./antrean.js");
+      const ditambah = tambahTarik(indices || []);
+      if (!ditambah) return res.status(400).json({ error: "Tidak ada pesan yang bisa ditarik" });
+      await notifyDashboard("Tarik Pesan", "sukses", `${ditambah} pesan akan ditarik bertahap + ucapan maaf`);
+      res.json({ success: true, ditambah, antrean: statusAntrean() });
+    } catch (e) {
+      await notifyDashboard("Tarik Pesan", "gagal", e.message);
+      res.status(500).json({ error: e.message });
+    }
   });
 
   app.post("/admin/api/kontak/pulihkan", requireAdmin, async (req, res) => {

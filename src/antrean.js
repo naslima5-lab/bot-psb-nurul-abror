@@ -27,13 +27,20 @@ function isConnErr(m) {
   return /belum tersambung|connection|timed out|timeout|closed|econnreset|socket|stream|reconnect/i.test(m || "");
 }
 
-// Notifikasi ke admin (Telegram). Nama + nomor disertakan agar jelas.
+// Notifikasi ke admin: Telegram + WhatsApp admin. Nama + nomor disertakan.
 async function notifAdmin(teks) {
   try {
     const { notifyAdmin } = await import("./telegram.js");
     await notifyAdmin(teks);
   } catch (e) {
-    console.error("[antrian-notif]", e.message);
+    console.error("[antrian-notif-tg]", e.message);
+  }
+  try {
+    const { kirimWAGratis } = await import("./whatsapp-gratis.js");
+    const waAdmin = process.env.NOTIF_WA_ADMIN || "62819619191";
+    await kirimWAGratis(waAdmin, teks.replace(/\*/g, ""));
+  } catch (e) {
+    console.error("[antrian-notif-wa]", e.message);
   }
 }
 
@@ -87,6 +94,42 @@ export function daftarGagal(limit = 100) {
     .map((j) => ({ nama: j.nama || "", id: j.id, error: j.error || "", status: j.status, waktu: j.dibuat }));
 }
 
+// Daftar pesan terkirim yang bisa ditarik (recall).
+export function daftarTerkirim(limit = 200) {
+  const out = [];
+  baca().forEach((j, idx) => {
+    if (j.status !== "selesai" || j.tarik) return;
+    if (j.channel !== "whatsapp" && j.channel !== "grup") return;
+    let key = j.sentKey;
+    if (!key && Array.isArray(j.sentKeys) && j.sentKeys.length) key = j.sentKeys[j.sentKeys.length - 1];
+    if (!key) return;
+    out.push({ idx, nama: j.nama || "", jid: j.id, channel: j.channel });
+  });
+  return out.slice(-limit).reverse();
+}
+
+// Antrekan tarik pesan untuk beberapa item terkirim (bertahap via antrian).
+export function tambahTarik(indices) {
+  const q = baca();
+  let ditambah = 0;
+  const maaf = "🙏 Maaf, pesan sebelumnya salah kirim. Mohon diabaikan ya. Terima kasih atas pengertiannya.";
+  for (const idx of (indices || [])) {
+    const j = q[idx];
+    if (!j || j.status !== "selesai" || j.tarik) continue;
+    let key = j.sentKey;
+    if (!key && Array.isArray(j.sentKeys) && j.sentKeys.length) key = j.sentKeys[j.sentKeys.length - 1];
+    if (!key) continue;
+    q.push({
+      key: `tarik:${idx}`, channel: "tarik", id: j.id, nama: j.nama || "",
+      pesan: maaf, status: "pending", dibuat: Date.now(), dikirim: 0, error: "", jkey: key,
+    });
+    j.tarik = true;
+    ditambah++;
+  }
+  if (ditambah) simpan(q);
+  return ditambah;
+}
+
 // Pulihkan kontak yang terlanjur dihapus: baca antrian, kembalikan yang belum ada di db.
 export async function pulihkanTerhapus() {
   const db = await import("./db.js");
@@ -122,10 +165,17 @@ export async function prosesAntrean() {
       let gagalMsg = "";
       let dihapus = false;
       let retry = false;
+      let sentKey = null;
+      let sentKeys = null;
       try {
-        if (j.channel === "grup") {
+        if (j.channel === "tarik") {
+          // Tarik pesan untuk semua, lalu kirim ucapan maaf (jika ada).
+          await wa.tarikPesan(j.id, j.jkey);
+          if (j.pesan) await wa.kirimWAGratis(j.id, j.pesan);
+          ok = true;
+        } else if (j.channel === "grup") {
           await tidur(2000 + Math.random() * 3000);
-          await wa.kirimWAGrup(j.id, j.pesan);
+          sentKey = await wa.kirimWAGrup(j.id, j.pesan);
           ok = true;
         } else if (j.channel === "whatsapp") {
           const norm = normNomor(j.id);
@@ -141,7 +191,7 @@ export async function prosesAntrean() {
             try { const db = await import("./db.js"); db.ubah(j.channel, j.id, { tidakAktif: true }); } catch {}
           } else {
             await tidur(2000 + Math.random() * 3000);
-            await wa.kirimWAGratis(norm, j.pesan);
+            sentKeys = await wa.kirimWAGratis(norm, j.pesan);
             ok = true;
           }
         } else {
@@ -157,7 +207,11 @@ export async function prosesAntrean() {
         j.status = "selesai";
         j.dikirim = Date.now();
         j.error = "";
-        if (j.channel === "grup") {
+        if (sentKey) j.sentKey = sentKey;
+        if (sentKeys) j.sentKeys = sentKeys;
+        if (j.channel === "tarik") {
+          await notifAdmin(`↩️ *Pesan Ditarik*\nNama: ${j.nama || "-"}\nNomor: ${j.id}\nUcapan maaf telah dikirim.`);
+        } else if (j.channel === "grup") {
           await notifAdmin(`✅ *Terkirim ke Grup (✓✓)*\nGrup: ${j.nama || j.id}`);
         } else if (j.channel === "whatsapp") {
           await notifAdmin(`✅ *Terkirim (✓✓)*\nNama: ${j.nama || "-"}\nNomor: ${j.id}`);
