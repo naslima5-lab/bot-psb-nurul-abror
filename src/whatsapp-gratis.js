@@ -35,6 +35,9 @@ let sock = null;
 let sedangMenyambung = false;
 let percobaan = 0;
 let kodeTerkirim = false; // kode tautan sudah dikirim ke Telegram panitia
+
+// Nama tampilan WhatsApp (bisa diganti via env NAMA_WA).
+const NAMA_WA = process.env.NAMA_WA || "WhatsApp";
 let qrTerakhir = null; // QR mentah terbaru (untuk dikirim sebagai gambar saat /qr)
 const tertunda = new Map(); // jid -> promise kirim, agar balasan berurutan
 
@@ -160,7 +163,7 @@ const KETERANGAN_QR =
 // Dipakai penjadwal (followup.js) saat mode gratis aktif.
 // Mengembalikan array key pesan (untuk fitur tarik/recall).
 export async function kirimWAGratis(ke, isi) {
-  if (!sock) throw new Error("WhatsApp gratis belum tersambung (belum scan QR)");
+  if (!sock) throw new Error(`${NAMA_WA} belum tersambung (belum scan QR)`);
   const jid = String(ke).includes("@") ? String(ke) : `${jidKeNomor(ke)}@s.whatsapp.net`;
   const teks = rapikan(isi);
   const bagian = pecah(teks);
@@ -338,8 +341,8 @@ async function sambung() {
       if (connection === "open") {
         percobaan = 0;
         const nomor = jidKeNomor(sock?.user?.id);
-        console.log(`WhatsApp gratis tersambung ✅ (nomor ${nomor || "?"})`);
-        notifyAdmin(`✅ WhatsApp gratis tersambung pada nomor ${nomor || "?"}. Mulai sekarang pesan WhatsApp ikut dijawab.`).catch(() => {});
+        console.log(`${NAMA_WA} tersambung ✅ (nomor ${nomor || "?"})`);
+        notifyAdmin(`✅ ${NAMA_WA} tersambung pada nomor ${nomor || "?"}. Mulai sekarang pesan ${NAMA_WA} ikut dijawab.`).catch(() => {});
       }
 
       if (connection === "close") {
@@ -349,7 +352,7 @@ async function sambung() {
 
         if (keluar) {
           console.warn("WhatsApp keluar dari perangkat. Hapus folder sesi-wa lalu jalankan ulang untuk scan QR baru.");
-          notifyAdmin("⚠️ Sesi WhatsApp gratis terputus (logout). Buka terminal, lalu jalankan ulang bot dan scan QR.").catch(() => {});
+          notifyAdmin(`⚠️ Sesi ${NAMA_WA} terputus (logout). Buka terminal, lalu jalankan ulang bot dan scan QR.`).catch(() => {});
           return;
         }
 
@@ -389,11 +392,11 @@ async function sambung() {
 
 export function startWhatsAppGratis() {
   if (process.env.WA_GRATIS !== "ya") {
-    console.log("WhatsApp gratis nonaktif (set WA_GRATIS=ya di .env untuk mengaktifkan).");
+    console.log(`${NAMA_WA} nonaktif (set WA_GRATIS=ya di .env untuk mengaktifkan).`);
     return;
   }
-  console.log("Menyiapkan WhatsApp gratis (Baileys)...");
-  sambung().catch((e) => console.error("WhatsApp gratis gagal start:", e.message));
+  console.log(`Menyiapkan ${NAMA_WA} (Baileys)...`);
+  sambung().catch((e) => console.error(`${NAMA_WA} gagal start:`, e.message));
 }
 
 export async function stopWhatsAppGratis() {
