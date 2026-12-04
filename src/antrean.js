@@ -22,6 +22,11 @@ function normNomor(id) {
   return d;
 }
 
+// Error koneksi sementara -> jangan tandai gagal, biarkan pending (retry otomatis).
+function isConnErr(m) {
+  return /belum tersambung|connection|timed out|timeout|closed|econnreset|socket|stream|reconnect/i.test(m || "");
+}
+
 // Notifikasi ke admin (Telegram). Nama + nomor disertakan agar jelas.
 async function notifAdmin(teks) {
   try {
@@ -103,10 +108,12 @@ export async function prosesAntrean() {
   sedangJalan = true;
   try {
     const q = baca();
+    // Pulihkan otomatis: gagal akibat koneksi sesaat -> kembalikan ke pending.
+    for (const j of q) if (j.status === "gagal" && isConnErr(j.error)) { j.status = "pending"; j.error = ""; }
     const pending = q.filter((j) => j.status === "pending");
     if (!pending.length) return;
 
-    const { kirimWAGratis, sock } = await import("./whatsapp-gratis.js");
+    const wa = await import("./whatsapp-gratis.js");
     const { kirimTelegram } = await import("./telegram.js");
 
     let hitung = 0;
@@ -114,35 +121,41 @@ export async function prosesAntrean() {
       let ok = false;
       let gagalMsg = "";
       let dihapus = false;
+      let retry = false;
+      const sock = wa.sock; // baca binding live tiap item
       try {
         if (j.channel === "grup") {
-          if (!sock) throw new Error("WhatsApp belum tersambung");
-          await sock.sendPresenceUpdate("composing", j.id);
-          await tidur(2000 + Math.random() * 3000);
-          await sock.sendMessage(j.id, { text: j.pesan });
-          ok = true;
-        } else if (j.channel === "whatsapp") {
-          if (!sock) throw new Error("WhatsApp belum tersambung");
-          const norm = normNomor(j.id);
-          // Cek nomor terdaftar hanya bila formatnya valid (hindari salah hapus).
-          let aktif = true;
-          if (norm.length >= 10) {
-            try {
-              const r = await sock.onWhatsApp(norm);
-              const first = Array.isArray(r) ? r[0] : r;
-              aktif = !!first?.exists;
-            } catch { aktif = true; }
-          }
-          if (!aktif) {
-            gagalMsg = "Nomor tidak aktif di WhatsApp";
-            dihapus = false;
-            // Jangan hapus — cukup tandai kontak sebagai tidak aktif.
-            try { const db = await import("./db.js"); db.ubah(j.channel, j.id, { tidakAktif: true }); } catch {}
-          } else {
-            await sock.sendPresenceUpdate("composing", `${norm}@s.whatsapp.net`);
+          if (!sock) { retry = true; }
+          else {
+            await sock.sendPresenceUpdate("composing", j.id);
             await tidur(2000 + Math.random() * 3000);
-            await kirimWAGratis(norm, j.pesan);
+            await sock.sendMessage(j.id, { text: j.pesan });
             ok = true;
+          }
+        } else if (j.channel === "whatsapp") {
+          if (!sock) { retry = true; }
+          else {
+            const norm = normNomor(j.id);
+            // Cek nomor terdaftar hanya bila formatnya valid (hindari salah hapus).
+            let aktif = true;
+            if (norm.length >= 10) {
+              try {
+                const r = await sock.onWhatsApp(norm);
+                const first = Array.isArray(r) ? r[0] : r;
+                aktif = !!first?.exists;
+              } catch { aktif = true; }
+            }
+            if (!aktif) {
+              gagalMsg = "Nomor tidak aktif di WhatsApp";
+              dihapus = false;
+              // Jangan hapus — cukup tandai kontak sebagai tidak aktif.
+              try { const db = await import("./db.js"); db.ubah(j.channel, j.id, { tidakAktif: true }); } catch {}
+            } else {
+              await sock.sendPresenceUpdate("composing", `${norm}@s.whatsapp.net`);
+              await tidur(2000 + Math.random() * 3000);
+              await wa.kirimWAGratis(norm, j.pesan);
+              ok = true;
+            }
           }
         } else {
           await kirimTelegram(j.id, j.pesan);
@@ -150,6 +163,7 @@ export async function prosesAntrean() {
         }
       } catch (e) {
         gagalMsg = e.message || "Gagal mengirim";
+        if (isConnErr(gagalMsg)) retry = true;
       }
 
       if (ok) {
@@ -163,6 +177,10 @@ export async function prosesAntrean() {
         } else {
           await notifAdmin(`✅ *Terkirim (Telegram)*\nNama: ${j.nama || "-"}\nID: ${j.id}`);
         }
+      } else if (retry) {
+        // Koneksi sesaat terputus -> biarkan pending, coba lagi otomatis.
+        j.status = "pending";
+        j.error = gagalMsg;
       } else {
         j.status = "gagal";
         j.error = gagalMsg;
