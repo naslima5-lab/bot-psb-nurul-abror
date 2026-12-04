@@ -148,6 +148,14 @@ export function hapusKontak(ch, id) {
   return true;
 }
 
+// Simpan kontak baru (atau timpa yang sudah ada) dari data lengkap.
+export function simpanKontak(item) {
+  const k = kunci(item.channel, item.id);
+  data[k] = item;
+  simpan();
+  return item;
+}
+
 // Cek apakah kontak masih ada di daftar.
 export function kontakAda(ch, id) { return !!data[kunci(ch, id)]; }
 

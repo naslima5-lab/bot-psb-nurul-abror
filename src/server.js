@@ -1228,7 +1228,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px">
           <h3 style="margin:0">Daftar Kontak</h3>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <input type="text" id="cari-kontak" placeholder="Cari nama (min 2 huruf, awal/akhir, peka B/k)" oninput="debounceCari()" style="padding:6px;min-width:220px">
+            <input type="text" id="cari-kontak" placeholder="Cari nama (awal/akhir) atau 3+ digit nomor di mana saja" oninput="debounceCari()" style="padding:6px;min-width:220px">
             <select id="filter-kategori" onchange="loadKontak()" style="padding:6px">
               <option value="">Semua Kategori</option>
               <option value="__kosong__">Belum Berkategori</option>
@@ -1513,9 +1513,12 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     else if (kode) data = data.filter(c => c.kode === kode);
     const s = String(q || "").trim();
     if (s.length >= 2) {
+      const angka = s.replace(/\D/g, "");
       data = data.filter(c => {
         const n = c.nama || "";
-        return n.startsWith(s) || n.endsWith(s);
+        if (n.startsWith(s) || n.endsWith(s)) return true;
+        if (angka.length >= 3 && String(c.id).includes(angka)) return true;
+        return false;
       });
     }
     res.json(data);
@@ -1551,7 +1554,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         terakhirMasuk: 0, terakhirFollowup: 0,
         jumlahFollowup: 0, tanpaBalasan: 0, riwayatKirim: [], lead: {},
       };
-      db.ubah(channel, id, item);
+      db.simpanKontak(item);
       await notifyDashboard("Tambah/Edit Kontak", "sukses", `${nama || id} (${kode || "tanpa kategori"})`);
       await cadangSekarang();
       res.json({ success: true, data: item, notif: "Kontak tersimpan, notifikasi terkirim" });
