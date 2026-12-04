@@ -710,6 +710,24 @@ function gantiTargetBahaya() {
   document.getElementById('bahaya-orang-wrap').style.display = (v === 'orang') ? 'block' : 'none';
   if (v === 'grup') muatGrupKeBahaya();
   if (v === 'orang') muatOrangKeBahaya();
+  if (v === 'kategori') muatKategoriKeBahaya();
+}
+async function muatKategoriKeBahaya() {
+  const list = document.getElementById('bahaya-kategori-list');
+  if (!list) return;
+  const kode = document.getElementById('bahaya-kategori').value;
+  list.innerHTML = '<div style="color:#bfe3d8;font-size:13px">⏳ Mengambil kontak kategori...</div>';
+  try {
+    const res = await fetch('/admin/api/kontak?kode=' + encodeURIComponent(kode));
+    const data = await res.json();
+    const orang = data.filter(c => c.channel === 'whatsapp');
+    list.innerHTML = orang.map(c => \`<label style="display:flex;gap:8px;padding:5px;border-bottom:1px solid #123;cursor:pointer"><input type="checkbox" class="bahaya-kategori-cb" value="\${c.channel}:\${c.id}"><span style="flex:1;color:\${c.tidakAktif ? '#f39c12' : 'inherit'}">\${c.nama || c.id}\${c.tidakAktif ? ' ⚠️' : ''}</span><span style="color:#14b87a;font-size:12px">\${c.id}</span></label>\`).join('') || '<div style="color:#bfe3d8">Tidak ada kontak di kategori ini.</div>';
+    const semua = document.getElementById('bahaya-kategori-semua');
+    if (semua) semua.checked = false;
+  } catch (e) { list.innerHTML = '<div style="color:#f87171">Gagal: ' + e.message + '</div>'; }
+}
+function toggleKategoriSemua(cb) {
+  document.querySelectorAll('.bahaya-kategori-cb').forEach(x => { x.checked = cb.checked; });
 }
 async function muatGrupKeBahaya() {
   const list = document.getElementById('bahaya-grup-list');
@@ -739,7 +757,11 @@ async function kirimBahaya() {
   if (teks.length > 1500) { showStatus('❌', 'Terlalu Panjang', 'Maksimal 1500 karakter'); return; }
   const target = document.getElementById('bahaya-target').value;
   const body = { teks, target };
-  if (target === 'kategori') body.kategori = document.getElementById('bahaya-kategori').value;
+  if (target === 'kategori') {
+    body.kategori = document.getElementById('bahaya-kategori').value;
+    body.contactIds = [...document.querySelectorAll('.bahaya-kategori-cb:checked')].map(cb => cb.value);
+    if (!body.contactIds.length) { showStatus('❌', 'Belum Ada Kontak', 'Centang minimal satu kontak (atau "Centang semua")'); return; }
+  }
   if (target === 'grup') {
     body.grupIds = [...document.querySelectorAll('#bahaya-grup-list input:checked')].map(cb => cb.value);
     if (!body.grupIds.length) { showStatus('❌', 'Belum Ada Grup', 'Centang minimal satu grup'); return; }
@@ -1396,10 +1418,15 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
             </div>
             <div class="form-group" id="bahaya-kategori-wrap" style="display:none">
               <label>Kategori</label>
-              <select id="bahaya-kategori">
+              <select id="bahaya-kategori" onchange="muatKategoriKeBahaya()">
                 <option value="WALI_SANTRI">WALI_SANTRI</option><option value="GURU">GURU</option>
                 <option value="CALON_SANTRI">CALON_SANTRI</option><option value="ALUMNI">ALUMNI</option><option value="DONATUR">DONATUR</option>
               </select>
+              <div style="margin-top:8px;display:flex;align-items:center;gap:8px">
+                <button type="button" class="secondary" onclick="muatKategoriKeBahaya()">🔄 Muat Kontak</button>
+                <label style="display:flex;gap:6px;align-items:center;cursor:pointer;font-size:13px"><input type="checkbox" id="bahaya-kategori-semua" onchange="toggleKategoriSemua(this)"> Centang semua</label>
+              </div>
+              <div id="bahaya-kategori-list" style="margin-top:6px;max-height:180px;overflow-y:auto;border:1px solid #1f6b5c;border-radius:8px;padding:8px;background:#061a16"></div>
             </div>
             <div class="form-group" id="bahaya-grup-wrap" style="display:none">
               <label>Grup Tujuan (centang)</label>
@@ -1844,7 +1871,14 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       } else if (target === "semua") {
         for (const c of db.semua().filter(c => c.izin !== false && !c.berhenti)) items.push({ channel: c.channel, id: c.id, nama: c.nama, pesan: teks });
       } else if (target === "kategori") {
-        for (const c of db.filterKontak({ kode: kategori, izin: true, berhenti: false })) items.push({ channel: c.channel, id: c.id, nama: c.nama, pesan: teks });
+        if (contactIds?.length) {
+          for (const k of contactIds) {
+            const [channel, ...rest] = k.split(":"); const id = rest.join(":");
+            items.push({ channel, id, nama: db.ambil(channel, id)?.nama || id, pesan: teks });
+          }
+        } else {
+          for (const c of db.filterKontak({ kode: kategori, izin: true, berhenti: false })) items.push({ channel: c.channel, id: c.id, nama: c.nama, pesan: teks });
+        }
       } else if (target === "orang") {
         for (const k of (contactIds || [])) {
           const [channel, ...rest] = k.split(":"); const id = rest.join(":");
