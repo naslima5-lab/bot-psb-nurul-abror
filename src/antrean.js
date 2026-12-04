@@ -8,11 +8,23 @@ import { join } from "node:path";
 import { DIR_DATA } from "./lokasi.js";
 
 const FILE = join(DIR_DATA, "antrean-kirim.json");
+const FILE_STAT = join(DIR_DATA, "stat-kirim.json");
 const JEDA = 30_000;          // 30 detik antar pesan
 const PER_BERGILIR = 15;      // tiap 15 pesan
 const ISTIRAHAT = 15 * 60e3;  // istirahat 15 menit
 
 const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Counter kumulatif total pesan terkirim (permanen, tak ikut dibatalkan).
+function bacaStat() {
+  try { return JSON.parse(fs.readFileSync(FILE_STAT, "utf8")); } catch { return { terkirim: 0 }; }
+}
+function tambahStat(n = 1) {
+  const s = bacaStat();
+  s.terkirim = (s.terkirim || 0) + n;
+  fs.mkdirSync(DIR_DATA, { recursive: true });
+  fs.writeFileSync(FILE_STAT, JSON.stringify(s, null, 2));
+}
 
 // Normalisasi nomor ke format internasional (0812.. / 812.. -> 628..).
 function normNomor(id) {
@@ -82,6 +94,7 @@ export function statusAntrean() {
     selesai: q.filter((j) => j.status === "selesai").length,
     gagal: q.filter((j) => j.status === "gagal").length,
     total: q.length,
+    terkirim: bacaStat().terkirim || 0,
   };
 }
 
@@ -222,6 +235,7 @@ export async function prosesAntrean() {
         j.error = "";
         if (sentKey) j.sentKey = sentKey;
         if (sentKeys) j.sentKeys = sentKeys;
+        if (j.channel !== "tarik") tambahStat(1);
         if (j.channel === "tarik") {
           await notifAdmin(`↩️ *Pesan Ditarik*\nNama: ${j.nama || "-"}\nNomor: ${j.id}\nUcapan maaf telah dikirim.`);
         } else if (j.channel === "grup") {

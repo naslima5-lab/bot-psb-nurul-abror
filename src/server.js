@@ -1879,6 +1879,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       const { batalkanPending } = await import("./antrean.js");
       const dibatalkan = batalkanPending();
       await notifyDashboard("Batalkan Antrian", "sukses", `${dibatalkan} pesan dibatalkan`);
+      try { await cadangSekarang(); } catch {}
       res.json({ success: true, dibatalkan });
     } catch (e) {
       await notifyDashboard("Batalkan Antrian", "gagal", e.message);
