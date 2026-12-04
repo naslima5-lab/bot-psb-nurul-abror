@@ -37,7 +37,7 @@ let percobaan = 0;
 let kodeTerkirim = false; // kode tautan sudah dikirim ke Telegram panitia
 
 // Nama tampilan WhatsApp (bisa diganti via env NAMA_WA).
-const NAMA_WA = process.env.NAMA_WA || "WhatsApp";
+const NAMA_WA = process.env.NAMA_WA || "WA Resmi PSB";
 let qrTerakhir = null; // QR mentah terbaru (untuk dikirim sebagai gambar saat /qr)
 const tertunda = new Map(); // jid -> promise kirim, agar balasan berurutan
 
