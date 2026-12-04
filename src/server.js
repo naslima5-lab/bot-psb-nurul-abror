@@ -366,6 +366,10 @@ async function muatStatusAntrean() {
     const d = await r.json();
     const el = document.getElementById('antrian-info');
     if (el) el.textContent = d.pending + ' menunggu • ' + d.selesai + ' selesai • ' + d.gagal + ' gagal (total ' + d.total + ')';
+    const st = document.getElementById('stat-terkirim');
+    if (st) st.textContent = d.selesai;
+    const sa = document.getElementById('stat-antrean');
+    if (sa) sa.textContent = d.pending;
   } catch {}
 }
 
@@ -793,6 +797,8 @@ document.addEventListener('DOMContentLoaded', () => {
   loadKontak();
   if (typeof gantiTemplateBahaya === 'function') gantiTemplateBahaya();
   if (typeof muatStatusGoogle === 'function') muatStatusGoogle();
+  muatStatusAntrean();
+  setInterval(muatStatusAntrean, 5000);
   const formImpor = document.getElementById('form-impor-teks');
   if (formImpor) formImpor.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1107,6 +1113,8 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         <div class="stat-box"><div class="num">${r.aktif7hari}</div><div class="label">Aktif 7 Hari</div></div>
         <div class="stat-box"><div class="num">${r.berhenti}</div><div class="label">Berhenti</div></div>
         <div class="stat-box"><div class="num">${r.leads.length}</div><div class="label">Calon Pendaftar</div></div>
+        <div class="stat-box" style="border-color:#14b87a"><div class="num" id="stat-terkirim">0</div><div class="label">✅ Pesan Terkirim</div></div>
+        <div class="stat-box"><div class="num" id="stat-antrean">0</div><div class="label">⏳ Dalam Antrian</div></div>
       </div>
       
       <div class="tabs">
