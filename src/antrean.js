@@ -98,8 +98,12 @@ export function statusAntrean() {
   };
 }
 
+// Flag agar worker yang sedang berjalan tidak menimpa pembatalan.
+let dibatalkanFlag = false;
+
 // Batalkan semua pesan yang belum terkirim (pending).
 export function batalkanPending() {
+  dibatalkanFlag = true;
   const q = baca();
   const sisa = [];
   let dibatalkan = 0;
@@ -107,7 +111,7 @@ export function batalkanPending() {
     if (j.status === "pending") { dibatalkan++; continue; }
     sisa.push(j);
   }
-  if (dibatalkan) simpan(sisa);
+  simpan(sisa);
   return dibatalkan;
 }
 
@@ -187,6 +191,7 @@ export async function prosesAntrean() {
 
     let hitung = 0;
     for (const j of pending) {
+      if (dibatalkanFlag) break;
       let ok = false;
       let gagalMsg = "";
       let dihapus = false;
@@ -261,8 +266,9 @@ export async function prosesAntrean() {
           await notifAdmin(`❌ *Gagal Kirim*\nNama: ${j.nama || "-"}\nTujuan: ${j.id}\nError: ${gagalMsg}`);
         }
       }
-      simpan(q);
+      if (!dibatalkanFlag) simpan(q);
       hitung++;
+      if (dibatalkanFlag) break;
       if (hitung % PER_BERGILIR === 0) {
         console.log(`[antrian] istirahat 15 menit setelah ${hitung} pesan`);
         await tidur(ISTIRAHAT);
@@ -275,6 +281,7 @@ export async function prosesAntrean() {
     console.error("[antrian] error:", e.message);
   } finally {
     sedangJalan = false;
+    dibatalkanFlag = false;
   }
 }
 
