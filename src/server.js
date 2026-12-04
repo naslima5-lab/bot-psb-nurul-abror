@@ -1666,15 +1666,8 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
   app.post("/admin/api/grup/refresh", requireAdmin, async (req, res) => {
     try {
       await notifyProgress("Ambil Daftar Grup WA", "Memanggil sock.groupFetchAllParticipating()...");
-      const { sock } = await import("./whatsapp-gratis.js");
-      if (!sock) return res.status(503).json({ error: "WhatsApp belum tersambung" });
-      
-      const groups = await sock.groupFetchAllParticipating();
-      const groupList = Object.values(groups).map(g => ({
-        id: g.id,
-        subject: g.subject,
-        participants: g.participants?.length || 0,
-      }));
+      const { daftarGrupWA } = await import("./whatsapp-gratis.js");
+      const groupList = await daftarGrupWA();
       
       res.json({ success: true, groups: groupList });
       await notifyDashboard("Ambil Daftar Grup WA", "sukses", `${groupList.length} grup ditemukan`);

@@ -122,40 +122,27 @@ export async function prosesAntrean() {
       let gagalMsg = "";
       let dihapus = false;
       let retry = false;
-      const sock = wa.sock; // baca binding live tiap item
       try {
         if (j.channel === "grup") {
-          if (!sock) { retry = true; gagalMsg = "sock null (belum tersambung)"; }
-          else {
-            await sock.sendPresenceUpdate("composing", j.id);
-            await tidur(2000 + Math.random() * 3000);
-            await sock.sendMessage(j.id, { text: j.pesan });
-            ok = true;
-          }
+          await tidur(2000 + Math.random() * 3000);
+          await wa.kirimWAGrup(j.id, j.pesan);
+          ok = true;
         } else if (j.channel === "whatsapp") {
-          if (!sock) { retry = true; gagalMsg = "sock null (belum tersambung)"; }
-          else {
-            const norm = normNomor(j.id);
-            // Cek nomor terdaftar hanya bila formatnya valid (hindari salah hapus).
-            let aktif = true;
-            if (norm.length >= 10) {
-              try {
-                const r = await sock.onWhatsApp(norm);
-                const first = Array.isArray(r) ? r[0] : r;
-                aktif = !!first?.exists;
-              } catch { aktif = true; }
-            }
-            if (!aktif) {
-              gagalMsg = "Nomor tidak aktif di WhatsApp";
-              dihapus = false;
-              // Jangan hapus — cukup tandai kontak sebagai tidak aktif.
-              try { const db = await import("./db.js"); db.ubah(j.channel, j.id, { tidakAktif: true }); } catch {}
-            } else {
-              await sock.sendPresenceUpdate("composing", `${norm}@s.whatsapp.net`);
-              await tidur(2000 + Math.random() * 3000);
-              await wa.kirimWAGratis(norm, j.pesan);
-              ok = true;
-            }
+          const norm = normNomor(j.id);
+          // Cek nomor terdaftar hanya bila formatnya valid (hindari salah hapus).
+          let aktif = true;
+          if (norm.length >= 10) {
+            try { aktif = await wa.cekNomorAktif(norm); } catch (e) { if (isConnErr(e.message)) throw e; aktif = true; }
+          }
+          if (!aktif) {
+            gagalMsg = "Nomor tidak aktif di WhatsApp";
+            dihapus = false;
+            // Jangan hapus — cukup tandai kontak sebagai tidak aktif.
+            try { const db = await import("./db.js"); db.ubah(j.channel, j.id, { tidakAktif: true }); } catch {}
+          } else {
+            await tidur(2000 + Math.random() * 3000);
+            await wa.kirimWAGratis(norm, j.pesan);
+            ok = true;
           }
         } else {
           await kirimTelegram(j.id, j.pesan);

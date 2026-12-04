@@ -171,6 +171,33 @@ export async function kirimWAGratis(ke, isi) {
   return true;
 }
 
+// Kirim ke grup (dipakai antrean). Pakai sock internal.
+export async function kirimWAGrup(jid, isi) {
+  if (!sock) throw new Error("WhatsApp belum tersambung");
+  await sock.sendPresenceUpdate("composing", jid);
+  await kirimWA(jid, { text: rapikan(isi) });
+  return true;
+}
+
+// Cek nomor terdaftar di WhatsApp (dipakai antrean). Pakai sock internal.
+export async function cekNomorAktif(nomor) {
+  if (!sock) throw new Error("WhatsApp belum tersambung");
+  const r = await sock.onWhatsApp(String(nomor));
+  const first = Array.isArray(r) ? r[0] : r;
+  return !!first?.exists;
+}
+
+// Daftar grup WhatsApp (dipakai dashboard). Pakai sock internal.
+export async function daftarGrupWA() {
+  if (!sock) throw new Error("WhatsApp belum tersambung");
+  const groups = await sock.groupFetchAllParticipating();
+  return Object.values(groups).map((g) => ({
+    id: g.id,
+    subject: g.subject,
+    participants: g.participants?.length || 0,
+  }));
+}
+
 // ---------------------------------------------------------------- masuk
 async function prosesPesan(msg) {
   if (!msg?.message) return;
