@@ -81,10 +81,10 @@ export function statusAntrean() {
 // Daftar pesan gagal (nama, nomor, alasan) untuk diagnosis.
 export function daftarGagal(limit = 100) {
   return baca()
-    .filter((j) => j.status === "gagal")
+    .filter((j) => (j.status === "gagal" || (j.status === "pending" && j.error)))
     .slice(-limit)
     .reverse()
-    .map((j) => ({ nama: j.nama || "", id: j.id, error: j.error || "", waktu: j.dibuat }));
+    .map((j) => ({ nama: j.nama || "", id: j.id, error: j.error || "", status: j.status, waktu: j.dibuat }));
 }
 
 // Pulihkan kontak yang terlanjur dihapus: baca antrian, kembalikan yang belum ada di db.
@@ -125,7 +125,7 @@ export async function prosesAntrean() {
       const sock = wa.sock; // baca binding live tiap item
       try {
         if (j.channel === "grup") {
-          if (!sock) { retry = true; }
+          if (!sock) { retry = true; gagalMsg = "sock null (belum tersambung)"; }
           else {
             await sock.sendPresenceUpdate("composing", j.id);
             await tidur(2000 + Math.random() * 3000);
@@ -133,7 +133,7 @@ export async function prosesAntrean() {
             ok = true;
           }
         } else if (j.channel === "whatsapp") {
-          if (!sock) { retry = true; }
+          if (!sock) { retry = true; gagalMsg = "sock null (belum tersambung)"; }
           else {
             const norm = normNomor(j.id);
             // Cek nomor terdaftar hanya bila formatnya valid (hindari salah hapus).
