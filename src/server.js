@@ -1352,7 +1352,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
             </div>
             <div class="form-group">
               <label>Isi Pesan <span id="bahaya-hitung" style="color:#bfe3d8;font-weight:400">(0/1500)</span></label>
-              <textarea id="bahaya-teks" class="textarea-rows" maxlength="1500" placeholder="Tulis pesan darurat maks 1500 karakter..."></textarea>
+              <textarea id="bahaya-teks" class="textarea-rows" maxlength="1500" oninput="hitungKarakterBahaya()" placeholder="Tulis pesan darurat maks 1500 karakter..."></textarea>
             </div>
             <div class="form-group">
               <label>Tujuan</label>
