@@ -82,6 +82,21 @@ export function daftarGagal(limit = 100) {
     .map((j) => ({ nama: j.nama || "", id: j.id, error: j.error || "", waktu: j.dibuat }));
 }
 
+// Pulihkan kontak yang terlanjur dihapus: baca antrian, kembalikan yang belum ada di db.
+export async function pulihkanTerhapus() {
+  const db = await import("./db.js");
+  const q = baca();
+  const seen = new Set();
+  let dipulihkan = 0;
+  for (const j of q) {
+    if (j.channel !== "whatsapp" || !j.id || seen.has(j.id)) continue;
+    seen.add(j.id);
+    if (db.kontakAda("whatsapp", j.id)) continue;
+    if (db.kembalikanKontak("whatsapp", j.id, j.nama || "")) dipulihkan++;
+  }
+  return dipulihkan;
+}
+
 let sedangJalan = false;
 export async function prosesAntrean() {
   if (sedangJalan) return;
@@ -120,7 +135,9 @@ export async function prosesAntrean() {
           }
           if (!aktif) {
             gagalMsg = "Nomor tidak aktif di WhatsApp";
-            dihapus = true;
+            dihapus = false;
+            // Jangan hapus — cukup tandai kontak sebagai tidak aktif.
+            try { const db = await import("./db.js"); db.ubah(j.channel, j.id, { tidakAktif: true }); } catch {}
           } else {
             await sock.sendPresenceUpdate("composing", `${norm}@s.whatsapp.net`);
             await tidur(2000 + Math.random() * 3000);
@@ -149,7 +166,9 @@ export async function prosesAntrean() {
       } else {
         j.status = "gagal";
         j.error = gagalMsg;
-        if (dihapus) {
+        if (gagalMsg === "Nomor tidak aktif di WhatsApp") {
+          await notifAdmin(`⚠️ *Nomor Tidak Aktif — Ditandai*\nNama: ${j.nama || "-"}\nNomor: ${j.id}\nInfo: tidak terdaftar di WhatsApp. Kontak TIDAK dihapus, hanya ditandai.`);
+        } else if (dihapus) {
           try { const db = await import("./db.js"); db.hapusKontak(j.channel, j.id); } catch {}
           await notifAdmin(`❌ *Nomor Tidak Aktif — Dihapus dari Daftar*\nNama: ${j.nama || "-"}\nNomor: ${j.id}\nInfo: tidak terdaftar di WhatsApp, otomatis dihapus.`);
         } else {

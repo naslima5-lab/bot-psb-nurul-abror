@@ -219,7 +219,7 @@ async function loadKontak() {
       <td>\${c.id}</td>
       <td>\${c.channel}</td>
       <td><span class="badge badge-\${(c.kode || 'empty').toLowerCase()}">\${c.kode || '-'}</span></td>
-      <td>\${c.keterangan || '-'}</td>
+      <td>\${c.tidakAktif ? '<span style="color:#f39c12">⚠️ Tidak Aktif</span>' : (c.keterangan || '-')}</td>
       <td>\${c.izin ? '✅' : '❌'}</td>
       <td>\${c.berhenti ? '⛔' : '✅'}</td>
       <td>
@@ -382,6 +382,15 @@ async function muatGagal() {
     if (!d.length) { box.innerHTML = '<div style="color:#2ecc71;font-size:13px">✅ Tidak ada pesan gagal.</div>'; return; }
     box.innerHTML = d.map(x => \`<div style="border-top:1px solid #123;padding:6px 0;font-size:13px"><span style="color:#f87171">❌</span> <strong>\${x.nama || '-'}</strong> — \${x.id}<br><span style="color:#bfe3d8;font-size:12px">Alasan: \${x.error || '-'}</span></div>\`).join('');
   } catch (e) { box.innerHTML = '<div style="color:#f87171;font-size:13px">Gagal memuat: ' + e.message + '</div>'; }
+}
+async function pulihkanKontak() {
+  showStatus('⏳', 'Memulihkan Kontak...', 'Mengembalikan nomor yang terlanjur dihapus dari data antrian');
+  try {
+    const r = await fetch('/admin/api/kontak/pulihkan', {method:'POST'});
+    const d = await r.json();
+    showStatus(d.success ? '✅' : '❌', d.success ? 'Pulihkan Selesai' : 'Gagal', d.success ? (d.dipulihkan + ' kontak dikembalikan') : (d.error || ''));
+    loadKontak();
+  } catch (e) { showStatus('❌', 'Error', e.message); }
 }
 
 async function loadGrup() {
@@ -1169,6 +1178,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
               <option value="DONATUR">DONATUR</option>
             </select>
             <button onclick="bukaModalTambahKontak()">+ Tambah Kontak</button>
+            <button type="button" class="secondary" onclick="pulihkanKontak()">♻️ Pulihkan Terhapus</button>
           </div>
         </div>
         <div id="bulk-bar" style="display:none;background:#08221d;border:1px solid #1f6b5c;border-radius:8px;padding:10px;margin-bottom:12px;align-items:center;gap:8px;flex-wrap:wrap">
@@ -1783,6 +1793,19 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
   app.get("/admin/api/antrean/gagal", requireAdmin, async (req, res) => {
     const { daftarGagal } = await import("./antrean.js");
     res.json(daftarGagal());
+  });
+
+  app.post("/admin/api/kontak/pulihkan", requireAdmin, async (req, res) => {
+    try {
+      const { pulihkanTerhapus } = await import("./antrean.js");
+      const dipulihkan = await pulihkanTerhapus();
+      await notifyDashboard("Pulihkan Kontak", "sukses", `${dipulihkan} kontak dikembalikan`);
+      if (dipulihkan) await cadangSekarang();
+      res.json({ success: true, dipulihkan });
+    } catch (e) {
+      await notifyDashboard("Pulihkan Kontak", "gagal", e.message);
+      res.status(500).json({ error: e.message });
+    }
   });
 
   app.post("/admin/api/kontak/klasifikasi-ai", requireAdmin, async (req, res) => {

@@ -148,6 +148,23 @@ export function hapusKontak(ch, id) {
   return true;
 }
 
+// Cek apakah kontak masih ada di daftar.
+export function kontakAda(ch, id) { return !!data[kunci(ch, id)]; }
+
+// Kembalikan kontak yang terlanjur dihapus (dari data antrian).
+export function kembalikanKontak(ch, id, nama = "") {
+  const k = kunci(ch, id);
+  if (data[k]) return false;
+  data[k] = {
+    channel: ch, id: String(id), nama: nama || "", izin: true, berhenti: false,
+    sumber: "pulih", dibuat: Date.now(), terakhirMasuk: 0, terakhirFollowup: 0,
+    jumlahFollowup: 0, tanpaBalasan: 0, riwayatKirim: [], lead: {},
+    kode: "", keterangan: "", tidakAktif: false,
+  };
+  simpan();
+  return true;
+}
+
 // Jadwal Mengajar Functions
 export function jadwalSemua() { return Object.values(jadwalData); }
 export function jadwalAmbil(id) { return jadwalData[id]; }
