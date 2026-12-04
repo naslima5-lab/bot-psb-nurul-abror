@@ -14,6 +14,14 @@ const ISTIRAHAT = 15 * 60e3;  // istirahat 15 menit
 
 const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Normalisasi nomor ke format internasional (0812.. / 812.. -> 628..).
+function normNomor(id) {
+  let d = String(id || "").replace(/\D/g, "");
+  if (d.startsWith("0")) d = "62" + d.slice(1);
+  else if (d.startsWith("8")) d = "62" + d;
+  return d;
+}
+
 // Notifikasi ke admin (Telegram). Nama + nomor disertakan agar jelas.
 async function notifAdmin(teks) {
   try {
@@ -65,6 +73,15 @@ export function statusAntrean() {
   };
 }
 
+// Daftar pesan gagal (nama, nomor, alasan) untuk diagnosis.
+export function daftarGagal(limit = 100) {
+  return baca()
+    .filter((j) => j.status === "gagal")
+    .slice(-limit)
+    .reverse()
+    .map((j) => ({ nama: j.nama || "", id: j.id, error: j.error || "", waktu: j.dibuat }));
+}
+
 let sedangJalan = false;
 export async function prosesAntrean() {
   if (sedangJalan) return;
@@ -91,20 +108,23 @@ export async function prosesAntrean() {
           ok = true;
         } else if (j.channel === "whatsapp") {
           if (!sock) throw new Error("WhatsApp belum tersambung");
-          // Cek apakah nomor terdaftar di WhatsApp (centang 1 / tidak aktif -> hapus).
+          const norm = normNomor(j.id);
+          // Cek nomor terdaftar hanya bila formatnya valid (hindari salah hapus).
           let aktif = true;
-          try {
-            const r = await sock.onWhatsApp(j.id);
-            const first = Array.isArray(r) ? r[0] : r;
-            aktif = !!first?.exists;
-          } catch { aktif = true; }
+          if (norm.length >= 10) {
+            try {
+              const r = await sock.onWhatsApp(norm);
+              const first = Array.isArray(r) ? r[0] : r;
+              aktif = !!first?.exists;
+            } catch { aktif = true; }
+          }
           if (!aktif) {
             gagalMsg = "Nomor tidak aktif di WhatsApp";
             dihapus = true;
           } else {
-            await sock.sendPresenceUpdate("composing", `${j.id}@s.whatsapp.net`);
+            await sock.sendPresenceUpdate("composing", `${norm}@s.whatsapp.net`);
             await tidur(2000 + Math.random() * 3000);
-            await kirimWAGratis(j.id, j.pesan);
+            await kirimWAGratis(norm, j.pesan);
             ok = true;
           }
         } else {

@@ -372,6 +372,17 @@ async function muatStatusAntrean() {
     if (sa) sa.textContent = d.pending;
   } catch {}
 }
+async function muatGagal() {
+  const box = document.getElementById('daftar-gagal');
+  if (!box) return;
+  box.innerHTML = '<div style="color:#bfe3d8;font-size:13px">⏳ Memuat...</div>';
+  try {
+    const r = await fetch('/admin/api/antrean/gagal');
+    const d = await r.json();
+    if (!d.length) { box.innerHTML = '<div style="color:#2ecc71;font-size:13px">✅ Tidak ada pesan gagal.</div>'; return; }
+    box.innerHTML = d.map(x => \`<div style="border-top:1px solid #123;padding:6px 0;font-size:13px"><span style="color:#f87171">❌</span> <strong>\${x.nama || '-'}</strong> — \${x.id}<br><span style="color:#bfe3d8;font-size:12px">Alasan: \${x.error || '-'}</span></div>\`).join('');
+  } catch (e) { box.innerHTML = '<div style="color:#f87171;font-size:13px">Gagal memuat: ' + e.message + '</div>'; }
+}
 
 async function loadGrup() {
   const res = await fetch('/admin/api/grup/refresh', {method:'POST'});
@@ -1231,6 +1242,8 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         <div style="background:#08221d;border:1px solid #1f6b5c;border-radius:8px;padding:12px;margin-bottom:16px;font-size:13px;color:#bfe3d8">
           📬 <strong>Antrian:</strong> <span id="antrian-info">memuat...</span>
           <div style="margin-top:4px;font-size:12px;color:#7f8c8d">Antrian berjalan otomatis: jeda 30 detik/pesan, istirahat 15 menit tiap 15 pesan, tanpa batas 100 — semua tujuan tetap terkirim.</div>
+          <div style="margin-top:8px"><button type="button" class="secondary" onclick="muatGagal()">🔍 Lihat Daftar Gagal</button></div>
+          <div id="daftar-gagal" style="margin-top:8px"></div>
         </div>
         <div style="overflow-x:auto">
           <table id="tabel-kirim">
@@ -1765,6 +1778,11 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
   app.get("/admin/api/antrean/status", requireAdmin, async (req, res) => {
     const { statusAntrean } = await import("./antrean.js");
     res.json(statusAntrean());
+  });
+
+  app.get("/admin/api/antrean/gagal", requireAdmin, async (req, res) => {
+    const { daftarGagal } = await import("./antrean.js");
+    res.json(daftarGagal());
   });
 
   app.post("/admin/api/kontak/klasifikasi-ai", requireAdmin, async (req, res) => {
