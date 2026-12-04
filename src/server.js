@@ -12,14 +12,14 @@ import * as auth from "./admin-auth.js";
 
 const AKAR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-// Template pesan peringatan bahaya/kegawatdaruratan (maks 150 karakter untuk yang kustom).
+// Template pesan peringatan bahaya/kegawatdaruratan (maks 1500 karakter untuk yang kustom).
 const TEMPLATE_BAHAYA = [
   { id: "gempa", nama: "Gempa Bumi", teks: "⚠️ PERINGATAN GEMPA BUMI. Warga pesantren diminta tetap tenang, keluar dari bangunan, berkumpul di lapangan aman. Jauhi kaca & aliran listrik." },
   { id: "kebakaran", nama: "Kebakaran", teks: "🔥 PERINGATAN KEBAKARAN. Segera evakuasi lewat jalur aman, matikan listrik, hubungi petugas. Jangan panik dan tertib." },
   { id: "maling", nama: "Maling / Kriminalitas", teks: "🚨 WASPADA. Laporan maling di lingkungan. Kunci kamar, jaga barang berharga, laporkan gerak-gerik mencurigakan ke pos keamanan." },
   { id: "banjir", nama: "Banjir", teks: "🌊 PERINGATAN BANJIR. Naik ke area lebih tinggi, matikan listrik, jangan menerjang arus. Pantau informasi resmi." },
   { id: "kesehatan", nama: "Wabah / Penyakit", teks: "🦠 INFO KESEHATAN. Waspada wabah. Jaga kebersihan, cuci tangan, laporkan gejala sakit ke UKS pesantren." },
-  { id: "kustom", nama: "Tulis Sendiri (maks 150 karakter)", teks: "" },
+  { id: "kustom", nama: "Tulis Sendiri (maks 1500 karakter)", teks: "" },
 ];
 
 // Kunci sinkronisasi memakai awalan "data/..." dan "sesi-wa/..." supaya tetap
@@ -677,7 +677,7 @@ function gantiTemplateBahaya() {
 }
 function hitungKarakterBahaya() {
   const t = document.getElementById('bahaya-teks');
-  document.getElementById('bahaya-hitung').textContent = '(' + t.value.length + '/150)';
+  document.getElementById('bahaya-hitung').textContent = '(' + t.value.length + '/1500)';
 }
 function gantiTargetBahaya() {
   const v = document.getElementById('bahaya-target').value;
@@ -712,7 +712,7 @@ async function muatOrangKeBahaya() {
 async function kirimBahaya() {
   const teks = document.getElementById('bahaya-teks').value.trim();
   if (!teks) { showStatus('❌', 'Pesan Kosong', 'Isi pesan terlebih dahulu'); return; }
-  if (teks.length > 150) { showStatus('❌', 'Terlalu Panjang', 'Maksimal 150 karakter'); return; }
+  if (teks.length > 1500) { showStatus('❌', 'Terlalu Panjang', 'Maksimal 1500 karakter'); return; }
   const target = document.getElementById('bahaya-target').value;
   const body = { teks, target };
   if (target === 'kategori') body.kategori = document.getElementById('bahaya-kategori').value;
@@ -1340,7 +1340,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
       <!-- TAB PERINGATAN BAHAYA -->
       <div id="panel-bahaya" class="panel">
         <div style="margin-bottom:16px;padding:12px;background:#2a0d0d;border:1px solid #b91c1c;border-radius:8px;font-size:13px;color:#fecaca">
-          <strong>🚨 Peringatan Bahaya / Kegawatdaruratan.</strong> Kirim 1 pesan cepat ke grup/orang/kategori tertentu. Pilih template (gempa, maling, dll) atau tulis sendiri maksimal 150 karakter.
+          <strong>🚨 Peringatan Bahaya / Kegawatdaruratan.</strong> Kirim 1 pesan cepat ke grup/orang/kategori tertentu. Pilih template (gempa, maling, dll) atau tulis sendiri maksimal 1500 karakter.
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
           <div>
@@ -1351,8 +1351,8 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
               </select>
             </div>
             <div class="form-group">
-              <label>Isi Pesan <span id="bahaya-hitung" style="color:#bfe3d8;font-weight:400">(0/150)</span></label>
-              <textarea id="bahaya-teks" class="textarea-rows" maxlength="150" placeholder="Tulis pesan darurat maks 150 karakter..."></textarea>
+              <label>Isi Pesan <span id="bahaya-hitung" style="color:#bfe3d8;font-weight:400">(0/1500)</span></label>
+              <textarea id="bahaya-teks" class="textarea-rows" maxlength="1500" placeholder="Tulis pesan darurat maks 1500 karakter..."></textarea>
             </div>
             <div class="form-group">
               <label>Tujuan</label>
@@ -1384,7 +1384,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
           </div>
           <div>
             <div style="padding:12px;background:#08221d;border:1px solid #1f6b5c;border-radius:8px;font-size:13px;color:#bfe3d8">
-              <strong>Cara kerja:</strong> Pilih template atau tulis sendiri (maks 150 karakter), tentukan tujuan, lalu tebak "Kirim Sekarang". Pesan langsung dikirim ke tujuan terpilih dengan jeda anti-spam. Anda akan menerima notifikasi hasil (sukses/gagal) di Telegram & WA admin.
+              <strong>Cara kerja:</strong> Pilih template atau tulis sendiri (maks 1500 karakter), tentukan tujuan, lalu tebak "Kirim Sekarang". Pesan langsung dikirim ke tujuan terpilih dengan jeda anti-spam. Anda akan menerima notifikasi hasil (sukses/gagal) di Telegram & WA admin.
             </div>
           </div>
         </div>
@@ -1786,7 +1786,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
     try {
       const { teks, target, kategori, grupIds, contactIds } = req.body;
       if (!teks || !teks.trim()) return res.status(400).json({ error: "Pesan kosong" });
-      if (teks.length > 150) return res.status(400).json({ error: "Pesan maksimal 150 karakter" });
+      if (teks.length > 1500) return res.status(400).json({ error: "Pesan maksimal 1500 karakter" });
 
       const { tambahAntrean, statusAntrean } = await import("./antrean.js");
       const items = [];
