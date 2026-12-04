@@ -85,6 +85,19 @@ export function statusAntrean() {
   };
 }
 
+// Batalkan semua pesan yang belum terkirim (pending).
+export function batalkanPending() {
+  const q = baca();
+  const sisa = [];
+  let dibatalkan = 0;
+  for (const j of q) {
+    if (j.status === "pending") { dibatalkan++; continue; }
+    sisa.push(j);
+  }
+  if (dibatalkan) simpan(sisa);
+  return dibatalkan;
+}
+
 // Daftar pesan gagal (nama, nomor, alasan) untuk diagnosis.
 export function daftarGagal(limit = 100) {
   return baca()

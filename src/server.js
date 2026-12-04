@@ -373,6 +373,16 @@ async function muatStatusAntrean() {
     if (sa) sa.textContent = d.pending;
   } catch {}
 }
+async function batalkanAntrian() {
+  if (!confirm('Batalkan SEMUA pesan yang belum terkirim? Tidak bisa dibatalkan.')) return;
+  showStatus('⏳', 'Membatalkan...', 'Menghapus antrian yang belum terkirim');
+  try {
+    const r = await fetch('/admin/api/antrean/batal', {method:'POST'});
+    const d = await r.json();
+    showStatus(d.success ? '✅' : '❌', d.success ? 'Antrian Dibatalkan' : 'Gagal', d.success ? (d.dibatalkan + ' pesan dibatalkan') : (d.error || ''));
+    muatStatusAntrean();
+  } catch (e) { showStatus('❌', 'Error', e.message); }
+}
 async function muatGagal() {
   const box = document.getElementById('daftar-gagal');
   if (!box) return;
@@ -743,7 +753,9 @@ async function muatKategoriKeBahaya() {
   list.innerHTML = '<div style="color:#bfe3d8;font-size:13px">⏳ Mengambil kontak kategori...</div>';
   try {
     const res = await fetch('/admin/api/kontak?kode=' + encodeURIComponent(kode));
+    if (!res.ok) { list.innerHTML = '<div style="color:#f87171">Gagal: sesi mungkin berakhir. Refresh halaman (Ctrl+F5) lalu login ulang.</div>'; return; }
     const data = await res.json();
+    if (!Array.isArray(data)) { list.innerHTML = '<div style="color:#f87171">Gagal: ' + (data && data.error ? data.error : 'respons tidak valid') + '</div>'; return; }
     const orang = data.filter(c => c.channel === 'whatsapp');
     list.innerHTML = orang.map(c => \`<label style="display:flex;gap:8px;padding:5px;border-bottom:1px solid #123;cursor:pointer"><input type="checkbox" class="bahaya-kategori-cb" value="\${c.channel}:\${c.id}"><span style="flex:1;color:\${c.tidakAktif ? '#f39c12' : 'inherit'}">\${c.nama || c.id}\${c.tidakAktif ? ' ⚠️' : ''}</span><span style="color:#14b87a;font-size:12px">\${c.id}</span></label>\`).join('') || '<div style="color:#bfe3d8">Tidak ada kontak di kategori ini.</div>';
     const semua = document.getElementById('bahaya-kategori-semua');
@@ -770,7 +782,9 @@ async function muatOrangKeBahaya() {
   list.innerHTML = '<div style="color:#bfe3d8;font-size:13px">⏳ Mengambil kontak...</div>';
   try {
     const res = await fetch('/admin/api/kontak');
+    if (!res.ok) { list.innerHTML = '<div style="color:#f87171">Gagal: sesi mungkin berakhir. Refresh halaman (Ctrl+F5) lalu login ulang.</div>'; return; }
     const data = await res.json();
+    if (!Array.isArray(data)) { list.innerHTML = '<div style="color:#f87171">Gagal: ' + (data && data.error ? data.error : 'respons tidak valid') + '</div>'; return; }
     const orang = data.filter(c => c.izin !== false && !c.berhenti);
     list.innerHTML = orang.map(c => \`<label style="display:flex;gap:8px;padding:5px;border-bottom:1px solid #123;cursor:pointer"><input type="checkbox" value="\${c.channel}:\${c.id}"><span style="flex:1">\${c.nama || c.id}</span><span style="color:#14b87a;font-size:12px">\${c.channel === 'whatsapp' ? 'WA' : 'TG'}</span></label>\`).join('') || '<div style="color:#bfe3d8">Tidak ada kontak.</div>';
   } catch (e) { list.innerHTML = '<div style="color:#f87171">Gagal: ' + e.message + '</div>'; }
@@ -1299,7 +1313,7 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
         <div style="background:#08221d;border:1px solid #1f6b5c;border-radius:8px;padding:12px;margin-bottom:16px;font-size:13px;color:#bfe3d8">
           📬 <strong>Antrian:</strong> <span id="antrian-info">memuat...</span>
           <div style="margin-top:4px;font-size:12px;color:#7f8c8d">Antrian berjalan otomatis: jeda 30 detik/pesan, istirahat 15 menit tiap 15 pesan, tanpa batas 100 — semua tujuan tetap terkirim.</div>
-          <div style="margin-top:8px"><button type="button" class="secondary" onclick="muatGagal()">🔍 Lihat Daftar Gagal</button></div>
+          <div style="margin-top:8px"><button type="button" class="secondary" onclick="muatGagal()">🔍 Lihat Daftar Gagal</button> <button type="button" class="danger" style="background:#b91c1c" onclick="batalkanAntrian()">⛔ Batalkan Belum Terkirim</button></div>
           <div id="daftar-gagal" style="margin-top:8px"></div>
         </div>
         <div style="overflow-x:auto">
@@ -1858,6 +1872,18 @@ export function mulaiServer({ siapKirim, gambarQrTerkini, mode = "primary" }) {
   app.get("/admin/api/tarik/list", requireAdmin, async (req, res) => {
     const { daftarTerkirim } = await import("./antrean.js");
     res.json(daftarTerkirim());
+  });
+
+  app.post("/admin/api/antrean/batal", requireAdmin, async (req, res) => {
+    try {
+      const { batalkanPending } = await import("./antrean.js");
+      const dibatalkan = batalkanPending();
+      await notifyDashboard("Batalkan Antrian", "sukses", `${dibatalkan} pesan dibatalkan`);
+      res.json({ success: true, dibatalkan });
+    } catch (e) {
+      await notifyDashboard("Batalkan Antrian", "gagal", e.message);
+      res.status(500).json({ error: e.message });
+    }
   });
 
   app.post("/admin/api/tarik", requireAdmin, async (req, res) => {
